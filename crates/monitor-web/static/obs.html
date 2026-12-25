@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SansiHUD — OBS Browser Source</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      overflow: hidden;
+    }
+    #hud {
+      position: relative;
+      margin: 16px;
+      box-sizing: border-box;
+    }
+    .w {
+      position: absolute;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .bar-track {
+      width: 100%;
+      height: 3px;
+      margin-top: 2px;
+      background: rgba(255, 255, 255, 0.22);
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+    }
+  </style>
+</head>
+<body>
+  <div id="hud"></div>
+  <script>
+    const hud = document.getElementById("hud");
+    let cfg = null;
+    let tel = null;
+
+    function hexToRgba(hex) {
+      const h = (hex || "#FFFFFFFF").replace("#", "");
+      if (h.length === 8) {
+        return `rgba(${parseInt(h.slice(0,2),16)},${parseInt(h.slice(2,4),16)},${parseInt(h.slice(4,6),16)},${(parseInt(h.slice(6,8),16)/255).toFixed(3)})`;
+      }
+      return `#${h.slice(0,6)}`;
+    }
+
+    function valOf(m) {
+      if (!tel) return null;
+      const map = {
+        fps: tel.fps > 0 ? tel.fps : null,
+        frametime_ms: tel.frametime_ms > 0 ? tel.frametime_ms : null,
+        one_percent_low: tel.fps_1_low > 0 ? tel.fps_1_low : null,
+        zero_one_percent_low: tel.fps_0_1_low > 0 ? tel.fps_0_1_low : null,
+        gpu_usage: tel.gpu_usage_pct,
+        gpu_temp: tel.gpu_temp_c,
+        gpu_hotspot_temp: tel.gpu_hotspot_c,
+        gpu_power_watts: tel.gpu_power_w,
+        gpu_clock_mhz: tel.gpu_clock_mhz,
+        vram_used_mb: tel.vram_used_mb,
+        vram_used_gb: tel.vram_used_mb != null ? tel.vram_used_mb / 1024 : null,
+        cpu_usage: tel.cpu_usage_pct,
+        cpu_temp: tel.cpu_temp_c,
+        cpu_clock_mhz: tel.cpu_clock_mhz,
+        ram_used_mb: tel.ram_used_mb,
+        ram_used_gb: tel.ram_used_mb / 1024,
+        net_latency_ms: tel.net_latency_ms,
+        net_packet_loss: tel.net_packet_loss_pct,
+        net_download_mbps: tel.net_download_mbps,
+        net_upload_mbps: tel.net_upload_mbps
+      };
+      return map[m] ?? null;
+    }
+
+    const HIGHER_IS_BETTER = new Set(["fps", "one_percent_low", "zero_one_percent_low"]);
+
+    function resolveColor(w, v) {
+      if (v == null || Number.isNaN(v)) return w.color;
+      const higherBetter = HIGHER_IS_BETTER.has(w.metric);
+      if (w.critical_threshold != null) {
+        const hit = higherBetter ? v <= w.critical_threshold : v >= w.critical_threshold;
+        if (hit) return w.critical_color || "#EF4444FF";
+      }
+      if (w.warning_threshold != null) {
+        const hit = higherBetter ? v <= w.warning_threshold : v >= w.warning_threshold;
+        if (hit) return w.warning_color || "#FBBF24FF";
+      }
+      return w.color;
+    }
+
+    function ratioPct(m, v) {
+      if (v == null || !tel) return 0;
+      const clamp01 = (n) => Math.max(0, Math.min(1, n));
+      if (m === "gpu_usage" || m === "cpu_usage") return clamp01(v / 100) * 100;
+      if (m === "gpu_temp" || m === "gpu_hotspot_temp" || m === "cpu_temp") return clamp01(v / 105) * 100;
+      if (m === "fps" || m === "one_percent_low" || m === "zero_one_percent_low") return clamp01(v / 240) * 100;
+      if (m === "ram_used_mb" && tel.ram_total_mb > 0) return clamp01(v / tel.ram_total_mb) * 100;
+      if (m === "ram_used_gb" && tel.ram_total_mb > 0) return clamp01((v * 1024) / tel.ram_total_mb) * 100;
+      if (m === "vram_used_mb" && tel.vram_budget_mb > 0) return clamp01(v / tel.vram_budget_mb) * 100;
+      if (m === "vram_used_gb" && tel.vram_budget_mb > 0) return clamp01((v * 1024) / tel.vram_budget_mb) * 100;
+      if (m === "net_latency_ms") return clamp01(v / 150) * 100;
+      if (m === "net_packet_loss") return clamp01(v / 20) * 100;
+      if (m === "net_download_mbps") return clamp01(v / 100) * 100;
+      if (m === "net_upload_mbps") return clamp01(v / 50) * 100;
+      return 0;
+    }
+
+    function draw() {
+      if (!cfg) return;
+      const sc = cfg.scenes.find(s => s.id === cfg.active_scene_id) || cfg.scenes[0];
+      if (!sc || !cfg.overlay_visible) { hud.style.display = "none"; return; }
+      hud.style.display = "block";
+      hud.style.width = `${sc.width}px`;
+      hud.style.height = `${sc.height}px`;
+      hud.style.background = hexToRgba(sc.background_color);
+      hud.style.border = `${sc.border_width}px solid ${hexToRgba(sc.border_color)}`;
+      hud.style.borderRadius = `${sc.corner_radius}px`;
+      hud.style.fontFamily = sc.font_family || "Consolas, monospace";
+      hud.style.opacity = String(sc.opacity);
+      hud.innerHTML = "";
+      for (const w of sc.widgets) {
+        if (!w.visible) continue;
+        const d = document.createElement("div");
+        d.className = "w";
+        d.style.left = `${w.x}px`;
+        d.style.top = `${w.y}px`;
+        d.style.width = `${w.width}px`;
+        d.style.height = `${w.height}px`;
+        d.style.fontSize = `${w.font_size}px`;
+        const metricVal = valOf(w.metric);
+        d.style.color = hexToRgba(resolveColor(w, metricVal));
+        if (sc.text_shadow !== false) d.style.textShadow = "1px 1px 2px rgba(0,0,0,0.92)";
+        const sep = w.show_colon === false ? " " : ": ";
+        if (w.metric === "custom_label") d.textContent = w.label;
+        else if (w.metric === "separator") { d.textContent = "|"; d.style.textAlign = "center"; }
+        else if (w.metric === "target_app") {
+          const proc = tel?.active_process || "--";
+          d.textContent = w.show_label && w.label && w.label.trim() ? `${w.label}${sep}${proc}` : proc;
+        }
+        else if (w.metric === "frametime_graph") {
+          const hist = tel?.frametime_history || [];
+          const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          svg.setAttribute("viewBox", `0 0 ${w.width} ${w.height}`);
+          svg.style.width = "100%";
+          svg.style.height = "100%";
+          svg.style.background = "rgba(15, 23, 42, 0.65)";
+          if (hist.length >= 2) {
+            const maxFt = Math.max(16.7, Math.min(100, Math.max(...hist)));
+            const pts = hist.map((ft, idx) => {
+              const px = (idx / (hist.length - 1)) * w.width;
+              const py = w.height - Math.min(1, Math.max(0, ft / maxFt)) * (w.height - 4) - 2;
+              return `${px.toFixed(1)},${py.toFixed(1)}`;
+            }).join(" ");
+            const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+            poly.setAttribute("fill", "none");
+            poly.setAttribute("stroke", hexToRgba(w.accent_color));
+            poly.setAttribute("stroke-width", "1.6");
+            poly.setAttribute("points", pts);
+            svg.appendChild(poly);
+          }
+          d.appendChild(svg);
+        } else {
+          const v = metricVal;
+          const units = { fps:"FPS", one_percent_low:"FPS", zero_one_percent_low:"FPS", frametime_ms:"ms", gpu_usage:"%", cpu_usage:"%", gpu_temp:"°C", gpu_hotspot_temp:"°C", cpu_temp:"°C", gpu_power_watts:"W", gpu_clock_mhz:"MHz", cpu_clock_mhz:"MHz", vram_used_mb:"MB", vram_used_gb:"GB", ram_used_mb:"MB", ram_used_gb:"GB", net_latency_ms:"ms", net_packet_loss:"%", net_download_mbps:"Mbps", net_upload_mbps:"Mbps" };
+          const s = v == null ? "--" : `${v.toFixed(w.precision || 0)}${w.show_unit && units[w.metric] ? " " + units[w.metric] : ""}`;
+          const span = document.createElement("span");
+          span.textContent = w.show_label && w.label ? `${w.label}${sep}${s}` : s;
+          d.appendChild(span);
+          if (w.show_bar) {
+            const track = document.createElement("div");
+            track.className = "bar-track";
+            const fill = document.createElement("div");
+            fill.className = "bar-fill";
+            fill.style.background = hexToRgba(w.accent_color || "#93C5FDFF");
+            fill.style.width = `${ratioPct(w.metric, v).toFixed(1)}%`;
+            track.appendChild(fill);
+            d.appendChild(track);
+          }
+        }
+        hud.appendChild(d);
+      }
+    }
+
+    function connect() {
+      const ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws`);
+      ws.onmessage = (e) => {
+        const msg = JSON.parse(e.data);
+        if (msg.type === "full_state") { cfg = msg.config; tel = msg.telemetry; draw(); }
+        else if (msg.type === "config_updated") { cfg = msg.config; draw(); }
+        else if (msg.type === "telemetry") { tel = msg.telemetry; draw(); }
+      };
+      ws.onclose = () => setTimeout(connect, 1500);
+    }
+    connect();
+  </script>
+</body>
+</html>

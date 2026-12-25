@@ -1,0 +1,10 @@
+[package]
+name = "monitor-overlay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+monitor-core = { path = "../monitor-core" }
+tracing.workspace = true
+windows.workspace = true

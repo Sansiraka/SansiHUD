@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>SansiHUD — Estudio de Overlay</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="studio-app">
+    <header class="topbar" aria-label="Barra superior del editor">
+      <div class="topbar-group" role="toolbar" focusgroup="toolbar wrap" aria-label="Acciones principales">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">S</span>
+          <strong>SansiHUD</strong>
+        </div>
+
+        <span id="conn-badge" class="pill warn" aria-live="polite">Conectando…</span>
+        <span id="game-badge" class="pill muted">Sin juego</span>
+
+        <label class="inline-field">
+          <span class="sr-only">Escena</span>
+          <select id="scene-select" aria-label="Escena activa"></select>
+        </label>
+
+        <button id="btn-new-scene" type="button" class="btn">Duplicar</button>
+        <button id="btn-delete-scene" type="button" class="btn" title="Eliminar escena actual">Eliminar</button>
+
+        <button id="btn-only-games" type="button" class="btn btn-toggle" aria-pressed="true">
+          Solo en juegos
+        </button>
+
+        <button id="btn-toggle-overlay" type="button" class="btn btn-toggle" aria-pressed="true">
+          Activo (F9)
+        </button>
+
+        <button id="btn-open-advanced" type="button" class="btn" command="show-modal" commandfor="advanced-dialog">
+          Avanzado
+        </button>
+      </div>
+
+      <div class="topbar-res">
+        <label for="target-monitor-select" class="res-label">Monitor</label>
+        <select id="target-monitor-select" aria-label="Monitor de salida del overlay">
+          <option value="auto">Auto (juego activo)</option>
+          <option value="primary">Monitor principal</option>
+        </select>
+
+        <label for="canvas-res-select" class="res-label">Lienzo</label>
+        <select id="canvas-res-select" aria-label="Resolución del lienzo de monitor">
+          <option value="auto">Escritorio real</option>
+          <option value="1920x1080">1920 × 1080 (FHD)</option>
+          <option value="2560x1440">2560 × 1440 (QHD)</option>
+          <option value="3840x2160">3840 × 2160 (4K UHD)</option>
+          <option value="3440x1440">3440 × 1440 (UWQHD)</option>
+          <option value="2560x1080">2560 × 1080 (UWFHD)</option>
+          <option value="1920x1200">1920 × 1200 (16:10)</option>
+          <option value="1600x900">1600 × 900</option>
+          <option value="1280x720">1280 × 720 (HD)</option>
+        </select>
+      </div>
+    </header>
+
+    <main class="studio-workspace">
+      <!-- DOCK IZQUIERDO: Elementos de escena + Propiedades generales / sensores -->
+      <aside class="dock dock-left" aria-label="Panel izquierdo de escena">
+        <section class="dock-window dock-items" aria-labelledby="title-items">
+          <div class="window-titlebar">
+            <h2 id="title-items">Elementos de escena</h2>
+            <span id="item-count-badge" class="badge-count">0</span>
+          </div>
+
+          <div class="item-add-row">
+            <label for="add-metric-select" class="sr-only">Métrica a agregar</label>
+            <select id="add-metric-select">
+              <option value="fps">FPS</option>
+              <option value="frametime_ms">Frametime (ms)</option>
+              <option value="one_percent_low">1% Low</option>
+              <option value="zero_one_percent_low">0.1% Low</option>
+              <option value="frametime_graph">Gráfica Frametime</option>
+              <option value="cpu_usage">Uso CPU (%)</option>
+              <option value="cpu_temp">Temp CPU (°C)</option>
+              <option value="cpu_clock_mhz">Reloj CPU (MHz)</option>
+              <option value="gpu_usage">Uso GPU (%)</option>
+              <option value="gpu_temp">Temp GPU (°C)</option>
+              <option value="gpu_hotspot_temp">Hotspot GPU (°C)</option>
+              <option value="gpu_power_watts">Consumo GPU (W)</option>
+              <option value="gpu_clock_mhz">Reloj GPU (MHz)</option>
+              <option value="vram_used_gb">VRAM (GB)</option>
+              <option value="vram_used_mb">VRAM (MB)</option>
+              <option value="ram_used_gb">RAM (GB)</option>
+              <option value="ram_used_mb">RAM (MB)</option>
+              <option value="net_latency_ms">Latencia Red (ms)</option>
+              <option value="net_packet_loss">Pérdida Paquetes (%)</option>
+              <option value="net_download_mbps">Red Bajada (Mbps)</option>
+              <option value="net_upload_mbps">Red Subida (Mbps)</option>
+              <option value="target_app">Juego activo</option>
+              <option value="custom_label">Texto fijo</option>
+              <option value="separator">Separador |</option>
+            </select>
+            <button id="btn-add-widget" type="button" class="btn btn-icon btn-primary" title="Agregar elemento seleccionado" aria-label="Agregar elemento">+</button>
+          </div>
+
+          <div class="item-toolbar" role="toolbar" aria-label="Acciones de elementos">
+            <button id="btn-delete-widget" type="button" class="btn btn-tool" title="Quitar elemento seleccionado" aria-label="Quitar elemento">−</button>
+            <button id="btn-move-up" type="button" class="btn btn-tool" title="Mover elemento hacia arriba" aria-label="Subir elemento">↑</button>
+            <button id="btn-move-down" type="button" class="btn btn-tool" title="Mover elemento hacia abajo" aria-label="Bajar elemento">↓</button>
+            <button id="btn-toggle-widget-vis" type="button" class="btn btn-tool" title="Mostrar u ocultar elemento" aria-label="Alternar visibilidad">Ver</button>
+            <button id="btn-auto-layout" type="button" class="btn btn-tool btn-tool-wide" title="Alinear todos los elementos en fila horizontal">Ordenar</button>
+          </div>
+
+          <div class="window-scroll">
+            <ul id="widget-list" class="scene-item-list" role="listbox" aria-label="Lista de elementos de la escena"></ul>
+          </div>
+        </section>
+
+        <section class="dock-window dock-props" aria-labelledby="title-scene-props">
+          <div class="window-titlebar">
+            <h2 id="title-scene-props">Propiedades de escena</h2>
+          </div>
+
+          <div class="window-scroll pad">
+            <form id="scene-form" class="prop-form">
+              <div class="field-group">
+                <label for="sc-name">Nombre</label>
+                <input id="sc-name" type="text" maxlength="40" />
+              </div>
+
+              <div class="field-group">
+                <span class="field-label">Fondo de barra</span>
+                <div class="segmented-2">
+                  <button id="bg-preset-transparent" type="button" class="btn btn-sm">Transparente</button>
+                  <button id="bg-preset-solid" type="button" class="btn btn-sm">Sólido</button>
+                </div>
+              </div>
+
+              <div class="field-row-2">
+                <div class="field-group">
+                  <label for="sc-bg-color">Color</label>
+                  <input id="sc-bg-color" type="color" />
+                </div>
+                <div class="field-group">
+                  <label for="sc-bg-alpha">Opacidad <span id="sc-bg-alpha-val">0%</span></label>
+                  <input id="sc-bg-alpha" type="range" min="0" max="100" step="5" />
+                </div>
+              </div>
+
+              <div class="field-row-2">
+                <div class="field-group">
+                  <label for="sc-w">Ancho HUD</label>
+                  <input id="sc-w" type="number" min="120" max="1440" />
+                </div>
+                <div class="field-group">
+                  <label for="sc-h">Alto HUD</label>
+                  <input id="sc-h" type="number" min="24" max="600" />
+                </div>
+              </div>
+
+              <div class="field-row-2">
+                <div class="field-group">
+                  <label for="sc-font">Fuente</label>
+                  <select id="sc-font">
+                    <option value="Bahnschrift">Bahnschrift</option>
+                    <option value="Segoe UI">Segoe UI</option>
+                    <option value="Consolas">Consolas</option>
+                    <option value="Calibri">Calibri</option>
+                    <option value="Arial">Arial</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="sc-hz">Refresco (Hz)</label>
+                  <input id="sc-hz" type="number" min="1" max="15" />
+                </div>
+              </div>
+
+              <label class="check-row">
+                <input id="sc-shadow" type="checkbox" />
+                <span>Sombra de lectura</span>
+              </label>
+            </form>
+
+            <div class="telemetry-mini" aria-label="Telemetría en vivo">
+              <div class="telemetry-mini-grid">
+                <div class="mini-stat"><span>FPS</span><strong id="tel-fps">—</strong></div>
+                <div class="mini-stat"><span>CPU</span><strong id="tel-cpu">—</strong></div>
+                <div class="mini-stat"><span>GPU</span><strong id="tel-gpu">—</strong></div>
+                <div class="mini-stat"><span>RAM</span><strong id="tel-ram">—</strong></div>
+                <div class="mini-stat"><span>Ping</span><strong id="tel-ping">—</strong></div>
+                <div class="mini-stat"><span>Red</span><strong id="tel-net">—</strong></div>
+              </div>
+              <div id="sensor-badges" class="sensor-badges" aria-label="Fuentes de sensores activas"></div>
+              <p id="pawnio-hint" class="sensor-hint" hidden>
+                PawnIO requiere abrir SansiHUD como Administrador para leer °C de CPU directamente.
+              </p>
+              <div id="fg-game-hint" class="fg-game-hint" hidden>
+                <span id="fg-hint-text"></span>
+                <button id="btn-add-fg-game" type="button" class="btn btn-sm">+ Marcar como juego</button>
+              </div>
+
+              <div class="system-controls" aria-label="Inicio y permisos de Windows">
+                <label class="check-row">
+                  <input id="chk-autostart" type="checkbox" />
+                  <span>Iniciar con Windows (al iniciar sesión)</span>
+                </label>
+                <span id="autostart-status" class="system-subhint" hidden></span>
+
+                <div id="elevation-advice-box" class="elevation-box" hidden>
+                  <p class="elevation-msg">
+                    Sin permisos elevados. Consejo: ejecuta como administrador o activa
+                    <strong>Ejecutar este programa como administrador</strong> en Propiedades → Compatibilidad.
+                  </p>
+                  <div class="elevation-actions">
+                    <button id="btn-relaunch-admin" type="button" class="btn btn-sm btn-primary">Ejecutar como Admin</button>
+                    <label class="check-row">
+                      <input id="chk-skip-elevation" type="checkbox" />
+                      <span>Omitir aviso al iniciar</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- CENTRO: Lienzo proporcional al monitor con cuadrícula y ejes -->
+      <section class="dock-center" aria-label="Lienzo de monitor">
+        <div class="canvas-topbar">
+          <div id="canvas-coords" class="coords-readout">Monitor — · HUD X: 0 Y: 0</div>
+          <div class="canvas-controls">
+            <label class="inline-field">
+              <span class="sr-only">Fondo de prueba</span>
+              <select id="preview-bg-mode" aria-label="Fondo del lienzo">
+                <option value="grid">Cuadrícula</option>
+                <option value="dark">Juego oscuro</option>
+                <option value="light">Fondo claro</option>
+              </select>
+            </label>
+            <button id="btn-hud-magnify" type="button" class="btn btn-sm" aria-pressed="false" title="Ampliar visualmente la barra HUD sin cambiar su tamaño real">
+              Lupa HUD
+            </button>
+          </div>
+        </div>
+
+        <div id="stage-viewport" class="stage-viewport">
+          <div id="crosshair-frame" class="crosshair-frame">
+            <div class="crosshair-axis crosshair-x" aria-hidden="true"></div>
+            <div class="crosshair-axis crosshair-y" aria-hidden="true"></div>
+
+            <div id="monitor-stage" class="monitor-stage bg-grid" role="region" aria-label="Superficie del monitor">
+              <div id="snap-guide-x" class="snap-guide snap-guide-x" hidden></div>
+              <div id="snap-guide-y" class="snap-guide snap-guide-y" hidden></div>
+
+              <div id="hud-frame" class="hud-frame" tabindex="0" role="application" aria-label="Posición del overlay en el monitor. Arrastra para mover o usa flechas.">
+                <div id="hud-widgets-layer" class="hud-widgets-layer"></div>
+                <div id="hud-resize-handle" class="hud-resize-handle" title="Arrastra para ajustar ancho del HUD" aria-hidden="true"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="canvas-footer">
+          <p class="stage-hint">Arrastra el bloque del overlay libremente por todo el monitor. Con el bloque enfocado usa ← ↑ → ↓ (Shift = 10 px).</p>
+          <span id="live-status" class="live-status" aria-live="polite"></span>
+        </div>
+      </section>
+
+      <!-- DOCK DERECHO: Ajustes del elemento y posición en pantalla -->
+      <aside class="dock dock-right" aria-label="Ajustes del elemento">
+        <section class="dock-window dock-settings" aria-labelledby="title-item-settings">
+          <div class="window-titlebar">
+            <h2 id="title-item-settings">Ajustes del elemento</h2>
+          </div>
+
+          <div class="window-scroll pad">
+            <p id="widget-empty" class="empty-msg">Haz clic en cualquier elemento del overlay o de la lista izquierda para editarlo.</p>
+
+            <form id="widget-form" class="prop-form" hidden>
+              <div class="selected-banner">
+                <span id="w-metric-title">Elemento</span>
+              </div>
+
+              <div class="field-group">
+                <label for="w-label">Etiqueta</label>
+                <input id="w-label" type="text" maxlength="24" />
+              </div>
+
+              <div class="field-group">
+                <span class="field-label">Color del texto</span>
+                <div class="swatch-row">
+                  <button type="button" class="swatch" data-color="#FACC15" title="Amarillo" style="background:#FACC15"></button>
+                  <button type="button" class="swatch" data-color="#F4F4F5" title="Blanco" style="background:#F4F4F5"></button>
+                  <button type="button" class="swatch" data-color="#4ADE80" title="Verde" style="background:#4ADE80"></button>
+                  <button type="button" class="swatch" data-color="#FB923C" title="Naranja" style="background:#FB923C"></button>
+                  <button type="button" class="swatch" data-color="#93C5FD" title="Azul" style="background:#93C5FD"></button>
+                  <button type="button" class="swatch" data-color="#F472B6" title="Rosa" style="background:#F472B6"></button>
+                  <button type="button" class="swatch" data-color="#EF4444" title="Rojo" style="background:#EF4444"></button>
+                  <input id="w-color" type="color" aria-label="Color personalizado" />
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label for="w-size">Tamaño de fuente <span id="w-size-readout">15 px</span></label>
+                <input id="w-size" type="range" min="10" max="28" step="1" />
+              </div>
+
+              <div class="checks-grid">
+                <label class="check-row"><input id="w-show-label" type="checkbox" /><span>Nombre</span></label>
+                <label class="check-row"><input id="w-show-unit" type="checkbox" /><span>Unidad</span></label>
+                <label class="check-row"><input id="w-show-colon" type="checkbox" /><span>Dos puntos</span></label>
+                <label class="check-row"><input id="w-show-bar" type="checkbox" /><span>Barra</span></label>
+              </div>
+
+              <div class="field-row-2">
+                <div class="field-group">
+                  <label for="w-prec">Decimales</label>
+                  <input id="w-prec" type="number" min="0" max="3" />
+                </div>
+                <div class="field-group">
+                  <label for="w-accent">Color barra</label>
+                  <input id="w-accent" type="color" />
+                </div>
+              </div>
+
+              <details class="adv-details">
+                <summary>Caja interna y alertas</summary>
+                <div class="details-body">
+                  <div class="field-row-2">
+                    <div class="field-group">
+                      <label for="w-x">X interna</label>
+                      <input id="w-x" type="number" min="0" max="1400" />
+                    </div>
+                    <div class="field-group">
+                      <label for="w-y">Y interna</label>
+                      <input id="w-y" type="number" min="0" max="580" />
+                    </div>
+                  </div>
+                  <div class="field-row-2">
+                    <div class="field-group">
+                      <label for="w-w">Ancho item</label>
+                      <input id="w-w" type="number" min="8" max="600" />
+                    </div>
+                    <div class="field-group">
+                      <label for="w-h">Alto item</label>
+                      <input id="w-h" type="number" min="14" max="160" />
+                    </div>
+                  </div>
+                  <div class="field-row-2">
+                    <div class="field-group">
+                      <label for="w-warn">Umbral aviso</label>
+                      <input id="w-warn" type="number" step="0.1" placeholder="Opcional" />
+                    </div>
+                    <div class="field-group">
+                      <label for="w-crit">Umbral crítico</label>
+                      <input id="w-crit" type="number" step="0.1" placeholder="Opcional" />
+                    </div>
+                  </div>
+                </div>
+              </details>
+            </form>
+
+            <section class="pos-section" aria-labelledby="title-screen-pos">
+              <div class="pos-head">
+                <h3 id="title-screen-pos">Posición en pantalla</h3>
+                <span id="anchor-mode-label" class="mode-tag">Libre</span>
+              </div>
+
+              <div class="field-row-2">
+                <div class="field-group">
+                  <label for="sc-ox">X monitor (px)</label>
+                  <input id="sc-ox" type="number" min="0" max="7680" />
+                </div>
+                <div class="field-group">
+                  <label for="sc-oy">Y monitor (px)</label>
+                  <input id="sc-oy" type="number" min="0" max="4320" />
+                </div>
+              </div>
+
+              <div class="pos-presets" role="group" aria-label="Atajos de posición en monitor">
+                <button type="button" class="btn btn-sm pos-btn" data-pos="top_left">↖ Sup. Izq.</button>
+                <button type="button" class="btn btn-sm pos-btn" data-pos="top_center">↑ Centro</button>
+                <button type="button" class="btn btn-sm pos-btn" data-pos="top_right">↗ Sup. Der.</button>
+                <button type="button" class="btn btn-sm pos-btn pos-center" data-pos="center">⌖ Centro exacto</button>
+                <button type="button" class="btn btn-sm pos-btn" data-pos="bottom_left">↙ Inf. Izq.</button>
+                <button type="button" class="btn btn-sm pos-btn" data-pos="bottom_center">↓ Centro</button>
+                <button type="button" class="btn btn-sm pos-btn" data-pos="bottom_right">↘ Inf. Der.</button>
+              </div>
+            </section>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- MODAL AVANZADO -->
+  <dialog id="advanced-dialog" class="dialog" closedby="any" aria-labelledby="dlg-title">
+    <div class="dialog-header">
+      <h2 id="dlg-title">Ajustes avanzados y detección</h2>
+      <button type="button" class="btn btn-sm" command="close" commandfor="advanced-dialog" onclick="this.closest('dialog').close()">Cerrar</button>
+    </div>
+
+    <div class="dialog-body">
+      <div class="field-group">
+        <label for="capture-mode">Modo de captura</label>
+        <select id="capture-mode">
+          <option value="auto_etw_first">Automático (ETW + Overlay seguro)</option>
+          <option value="etw_only">Solo ETW (Compatible con Anti-Cheat)</option>
+          <option value="dx11_hook_ipc">DX11 Hook IPC (Pantalla completa exclusiva)</option>
+        </select>
+      </div>
+
+      <div class="field-group">
+        <label for="custom-games-input">Lista blanca de juegos extra (.exe separados por coma)</label>
+        <input id="custom-games-input" type="text" placeholder="mi_juego.exe, otro.exe" />
+      </div>
+
+      <label class="check-row">
+        <input id="adv-skip-elevation" type="checkbox" />
+        <span>Omitir aviso de permisos de Administrador al iniciar</span>
+      </label>
+
+      <div class="dialog-links">
+        <a href="/obs" target="_blank" rel="noopener noreferrer" class="btn btn-sm">Abrir ruta /obs para OBS Studio</a>
+        <button id="btn-reset-presets" type="button" class="btn btn-sm">Restablecer escenas de fábrica</button>
+      </div>
+
+      <details class="adv-details">
+        <summary>Adjuntar DX11 Hook manualmente (procesos en ejecución)</summary>
+        <div class="details-body">
+          <div class="proc-toolbar">
+            <button id="btn-refresh-procs" type="button" class="btn btn-sm">Actualizar lista</button>
+            <span id="attach-feedback" class="attach-msg"></span>
+          </div>
+          <ul id="process-list" class="process-list"></ul>
+        </div>
+      </details>
+
+      <details class="adv-details">
+        <summary>Respaldo JSON de la escena</summary>
+        <div class="details-body">
+          <textarea id="json-textarea" rows="8" spellcheck="false"></textarea>
+          <div class="segmented-2">
+            <button id="btn-copy-json" type="button" class="btn btn-sm">Copiar JSON</button>
+            <button id="btn-apply-json" type="button" class="btn btn-sm btn-primary">Aplicar JSON</button>
+          </div>
+        </div>
+      </details>
+    </div>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>

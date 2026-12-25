@@ -1,0 +1,36 @@
+===============================================================
+SansiHUD - Monitor de Rendimiento de Bajo Consumo para Windows
+===============================================================
+
+1. INSTALACION RECOMENDADA (1 clic)
+   - Haz doble clic en "Instalar_SansiHUD.bat".
+   - Si Windows muestra "Windows protegio su PC" (SmartScreen), haz clic en
+     "Mas informacion" -> "Ejecutar de todas formas" (ocurre porque el binario
+     aun no cuenta con firma digital comercial).
+   - El instalador copiara SansiHUD en "C:\Program Files\SansiHUD", instalara
+     el driver firmado PawnIO si falta y creara los accesos directos.
+   - Podras desinstalarlo desde Configuracion de Windows -> Aplicaciones,
+     desde el Menu Inicio ("Desinstalar SansiHUD") o con "Desinstalar_SansiHUD.bat".
+
+2. MODO PORTATIL Y PERMISOS DE ADMINISTRADOR
+   - Tambien puedes ejecutar directamente "sansihud.exe" desde esta carpeta.
+   - Al iniciar sin permisos elevados, SansiHUD mostrara un aviso recomendando
+     ejecutar como Administrador (o activar "Ejecutar este programa como
+     administrador" en Propiedades -> Compatibilidad) para habilitar PawnIO y ETW,
+     con la opcion de omitir el aviso para la siguiente vez.
+   - Requisitos para temperatura nativa de CPU en otro PC:
+     * Tener instalado PawnIO (https://pawnio.eu/ o "winget install namazso.PawnIO").
+     * Mantener la carpeta "modules\" junto a "sansihud.exe".
+
+3. INICIO CON WINDOWS, ATAJOS Y USO DIARIO
+   - Puedes activar o desactivar el encendido al iniciar sesion en Windows desde
+     el instalador, el editor web o el menu del icono en la bandeja del sistema.
+   - F9  : Mostrar / Ocultar el overlay en pantalla.
+   - F10 : Cambiar entre tus escenas guardadas.
+   - Bandeja del sistema (reloj de Windows): doble clic abre el editor web
+     en http://127.0.0.1:4848; clic derecho abre el menu rapido.
+   - Vista transparente para OBS Studio: http://127.0.0.1:4848/obs
+
+4. LICENCIA DE MODULOS EXTERNOS
+   - Los archivos binarios en "modules\" (IntelMSR.bin y AMDFamily17.bin)
+     pertenecen a PawnIO.Modules bajo licencia LGPL-2.1 (ver modules\COPYING).

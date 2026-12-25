@@ -1,0 +1,13 @@
+[package]
+name = "monitor-hook"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "sansihud_hook"
+crate-type = ["cdylib"]
+
+[dependencies]
+monitor-core = { path = "../monitor-core" }
+windows.workspace = true
