@@ -3,6 +3,7 @@
 mod attach;
 mod autostart;
 mod elevation;
+mod logging;
 mod tray;
 
 use monitor_core::{AppConfig, TelemetrySnapshot};
@@ -98,11 +99,12 @@ fn default_config_path() -> PathBuf {
     }
 }
 
-fn current_system_status() -> SystemStatus {
+fn current_system_status(hotkey_warning: Option<String>) -> SystemStatus {
     SystemStatus {
         is_elevated: elevation::is_elevated(),
         autostart_enabled: autostart::is_enabled(),
         autostart_mode: autostart::current_mode().as_str().to_string(),
+        hotkey_warning,
     }
 }
 
@@ -110,6 +112,13 @@ struct AppActions {
     config_path: PathBuf,
     redraw_notify: Arc<Notify>,
     relaunch_requested: Arc<AtomicBool>,
+    hotkey_warning: Arc<RwLock<Option<String>>>,
+}
+
+impl AppActions {
+    fn read_hotkey_warning(&self) -> Option<String> {
+        self.hotkey_warning.read().ok().and_then(|g| g.clone())
+    }
 }
 
 impl BackendActions for AppActions {
@@ -132,12 +141,12 @@ impl BackendActions for AppActions {
     }
 
     fn system_status(&self) -> SystemStatus {
-        current_system_status()
+        current_system_status(self.read_hotkey_warning())
     }
 
     fn set_autostart(&self, enabled: bool) -> Result<SystemStatus, String> {
         autostart::set_enabled(enabled)?;
-        Ok(current_system_status())
+        Ok(current_system_status(self.read_hotkey_warning()))
     }
 
     fn request_relaunch_admin(&self) {
@@ -149,15 +158,12 @@ impl BackendActions for AppActions {
 fn main() {
     elevation::enable_per_monitor_dpi();
 
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .compact()
-        .init();
-
     let cli = parse_args();
+    let log_path = logging::init_logging(cli.headless);
+    if let Some(lp) = &log_path {
+        info!("SansiHUD v{} iniciado. Log: {}", env!("CARGO_PKG_VERSION"), lp.display());
+    }
+
     let config_path = cli.config_path.unwrap_or_else(default_config_path);
     let mut config = match AppConfig::load_or_create(&config_path) {
         Ok(c) => c,
@@ -235,12 +241,14 @@ fn main() {
 
     let redraw_notify = Arc::new(Notify::new());
     let relaunch_requested = Arc::new(AtomicBool::new(false));
+    let hotkey_warning: Arc<RwLock<Option<String>>> = Arc::new(RwLock::new(None));
     let (ws_tx, _) = broadcast::channel::<String>(32);
 
     let actions = Arc::new(AppActions {
         config_path: config_path.clone(),
         redraw_notify: Arc::clone(&redraw_notify),
         relaunch_requested: Arc::clone(&relaunch_requested),
+        hotkey_warning: Arc::clone(&hotkey_warning),
     });
 
     let web_state = Arc::new(WebAppState {
@@ -254,9 +262,25 @@ fn main() {
     let port = config.web_port;
     let web_url = format!("http://127.0.0.1:{port}");
     let web_state_srv = Arc::clone(&web_state);
+    let headless_srv = cli.headless;
+    let log_path_srv = log_path.clone();
     rt.spawn(async move {
         if let Err(e) = serve_web_server(port, web_state_srv).await {
             error!("{e}");
+            if !headless_srv {
+                let log_hint = log_path_srv
+                    .as_ref()
+                    .map(|p| format!("\n\nRegistro: {}", p.display()))
+                    .unwrap_or_default();
+                tray::show_error_message(
+                    "SansiHUD — Error al iniciar servidor web",
+                    &format!(
+                        "No se pudo abrir el editor local en http://127.0.0.1:{port}.\n\n\
+                         Detalle: {e}\n\n\
+                         Comprueba si otra aplicación está usando ese puerto o inicia con `--port <PUERTO>`.{log_hint}"
+                    ),
+                );
+            }
         }
     });
 
@@ -304,11 +328,22 @@ fn main() {
 
     let mut last_sample = Instant::now() - Duration::from_secs(1);
     let mut latest_snap = TelemetrySnapshot::default();
+    let mut active_toggle_hk = config.toggle_hotkey.clone();
+    let mut active_cycle_hk = config.cycle_scene_hotkey.clone();
+    let mut last_hk_warning: Option<String> = None;
 
     while running.load(Ordering::Relaxed) {
         if let Some(ov) = &overlay {
             while let Some(ev) = ov.poll_hotkey() {
                 handle_hotkey(ev, &web_state, &config_path);
+            }
+            let cur_warn = ov.hotkey_warning();
+            if cur_warn != last_hk_warning {
+                last_hk_warning = cur_warn.clone();
+                if let Ok(mut hw) = hotkey_warning.write() {
+                    *hw = cur_warn.clone();
+                }
+                web_state.broadcast_system_status(&current_system_status(cur_warn));
             }
         }
         if let Some(tr) = &tray {
@@ -328,7 +363,9 @@ fn main() {
                         match autostart::set_enabled(next) {
                             Ok(mode) => {
                                 info!("Inicio automático con Windows: {:?}", mode);
-                                web_state.broadcast_system_status(&current_system_status());
+                                web_state.broadcast_system_status(&current_system_status(
+                                    last_hk_warning.clone(),
+                                ));
                             }
                             Err(e) => {
                                 warn!("{e}");
@@ -369,6 +406,18 @@ fn main() {
         }
 
         let current_cfg = web_state.config.read().map(|g| g.clone()).unwrap_or_default();
+        if current_cfg.toggle_hotkey != active_toggle_hk
+            || current_cfg.cycle_scene_hotkey != active_cycle_hk
+        {
+            active_toggle_hk = current_cfg.toggle_hotkey.clone();
+            active_cycle_hk = current_cfg.cycle_scene_hotkey.clone();
+            if let Some(ov) = &overlay {
+                ov.send(OverlayCommand::UpdateHotkeys {
+                    toggle_hotkey: active_toggle_hk.clone(),
+                    cycle_hotkey: active_cycle_hk.clone(),
+                });
+            }
+        }
         collector.set_capture_mode(current_cfg.capture_mode);
         collector.set_custom_games(current_cfg.custom_games.clone());
         collector.set_target_monitor(current_cfg.target_monitor.clone());

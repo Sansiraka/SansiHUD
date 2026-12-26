@@ -329,10 +329,21 @@ impl AppConfig {
         if path.exists() {
             let raw = fs::read_to_string(path)
                 .map_err(|e| format!("No se pudo leer {}: {e}", path.display()))?;
-            let mut cfg: AppConfig = serde_json::from_str(&raw)
-                .map_err(|e| format!("JSON inválido en {}: {e}", path.display()))?;
-            cfg.sanitize();
-            Ok(cfg)
+            match serde_json::from_str::<AppConfig>(&raw) {
+                Ok(mut cfg) => {
+                    cfg.sanitize();
+                    Ok(cfg)
+                }
+                Err(e) => {
+                    let backup_note = backup_corrupt_file(path)
+                        .map(|p| format!(" (respaldo guardado en {})", p.display()))
+                        .unwrap_or_default();
+                    Err(format!(
+                        "JSON inválido en {}: {e}{backup_note}",
+                        path.display()
+                    ))
+                }
+            }
         } else {
             let mut cfg = Self::default();
             cfg.sanitize();
@@ -342,15 +353,69 @@ impl AppConfig {
     }
 
     pub fn save(&self, path: &Path) -> Result<(), String> {
+        use std::io::Write;
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        static SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)
                 .map_err(|e| format!("No se pudo crear directorio {}: {e}", parent.display()))?;
         }
         let body = serde_json::to_string_pretty(self)
             .map_err(|e| format!("Error serializando configuración: {e}"))?;
-        fs::write(path, body)
-            .map_err(|e| format!("No se pudo guardar {}: {e}", path.display()))
+
+        let seq = SAVE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("config.json");
+        let tmp_path = path.with_file_name(format!("{file_name}.{}.{seq}.tmp", std::process::id()));
+
+        let write_res = (|| -> std::io::Result<()> {
+            let mut file = fs::File::create(&tmp_path)?;
+            file.write_all(body.as_bytes())?;
+            file.sync_all()?;
+            Ok(())
+        })();
+        if let Err(e) = write_res {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(format!("No se pudo escribir {}: {e}", tmp_path.display()));
+        }
+
+        let mut last_err = None;
+        for attempt in 0..4 {
+            match fs::rename(&tmp_path, path) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    last_err = Some(e);
+                    if attempt < 3 {
+                        std::thread::sleep(std::time::Duration::from_millis(25));
+                    }
+                }
+            }
+        }
+        let _ = fs::remove_file(&tmp_path);
+        Err(format!(
+            "No se pudo reemplazar {}: {}",
+            path.display(),
+            last_err.map(|e| e.to_string()).unwrap_or_default()
+        ))
     }
+}
+
+fn backup_corrupt_file(path: &Path) -> Option<std::path::PathBuf> {
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("config.json");
+    let bak = path.with_file_name(format!("{file_name}.corrupt-{ts}.bak"));
+    fs::copy(path, &bak).ok()?;
+    Some(bak)
 }
 
 pub fn normalize_hex_rgba(input: &str, fallback: &str) -> String {
@@ -464,5 +529,61 @@ mod tests {
         cfg.scenes.clear();
         cfg.sanitize();
         assert_eq!(cfg.scenes.len(), crate::BUILTIN_PRESET_IDS.len());
+    }
+
+    #[test]
+    fn scene_dimensions_allow_up_to_1440x600() {
+        let mut s = SceneProfile {
+            width: 1440,
+            height: 600,
+            ..Default::default()
+        };
+        s.sanitize();
+        assert_eq!(s.width, 1440);
+        assert_eq!(s.height, 600);
+
+        s.width = 2000;
+        s.height = 900;
+        s.sanitize();
+        assert_eq!(s.width, 1440);
+        assert_eq!(s.height, 600);
+    }
+
+    #[test]
+    fn save_is_atomic_and_corrupt_load_creates_backup() {
+        let dir = std::env::temp_dir().join(format!(
+            "sansihud-cfg-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let cfg_path = dir.join("config.json");
+        let mut cfg = AppConfig::default();
+        cfg.custom_games.push("TestGame.exe".to_string());
+        cfg.save(&cfg_path).unwrap();
+
+        let loaded = AppConfig::load_or_create(&cfg_path).unwrap();
+        assert!(loaded.custom_games.iter().any(|g| g == "TestGame.exe"));
+
+        // Ningún archivo temporal debe quedar atrás tras save()
+        let leftover_tmp = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().ends_with(".tmp"));
+        assert!(!leftover_tmp);
+
+        // Si el archivo está corrupto, load_or_create genera respaldo .bak antes de devolver Err
+        fs::write(&cfg_path, "{ corrupto").unwrap();
+        let err = AppConfig::load_or_create(&cfg_path).unwrap_err();
+        assert!(err.contains("respaldo guardado"));
+        let has_bak = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().ends_with(".bak"));
+        assert!(has_bak);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

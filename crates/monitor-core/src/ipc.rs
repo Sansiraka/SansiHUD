@@ -3,8 +3,8 @@ pub const SHARED_TELEMETRY_MAP_NAME: &str = "Local\\SansiHUD_HookTelemetry_v1";
 pub const SHARED_FRAME_MAGIC: u32 = 0x5348_5544; // "SHUD"
 pub const SHARED_TELEMETRY_MAGIC: u32 = 0x5348_544C; // "SHTL"
 
-pub const MAX_HUD_WIDTH: u32 = 960;
-pub const MAX_HUD_HEIGHT: u32 = 540;
+pub const MAX_HUD_WIDTH: u32 = 1440;
+pub const MAX_HUD_HEIGHT: u32 = 600;
 pub const MAX_HUD_PIXEL_BYTES: usize = (MAX_HUD_WIDTH as usize) * (MAX_HUD_HEIGHT as usize) * 4;
 pub const SHARED_FRAME_TOTAL_BYTES: usize =
     std::mem::size_of::<SharedFrameHeader>() + MAX_HUD_PIXEL_BYTES;

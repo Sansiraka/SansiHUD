@@ -47,6 +47,17 @@ fn copy_pawnio_modules(manifest_dir: &Path, out_dir: &Path) {
     }
 }
 
+fn parse_version_quad(version: &str) -> (u16, u16, u16, u16) {
+    let clean = version.split('-').next().unwrap_or(version);
+    let mut parts = clean.split('.').map(|s| s.parse::<u16>().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
 fn embed_windows_resources(manifest_dir: &Path, out_dir: &Path) {
     let res_dir = manifest_dir.join("resources");
     let rc_file = res_dir.join("sansihud.rc");
@@ -57,15 +68,64 @@ fn embed_windows_resources(manifest_dir: &Path, out_dir: &Path) {
     println!("cargo:rerun-if-changed={}", manifest_file.display());
     println!("cargo:rerun-if-changed={}", ico_file.display());
 
-    if !rc_file.is_file() {
+    if !ico_file.is_file() {
+        return;
+    }
+
+    let pkg_version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "1.0.0".to_string());
+    let quad = parse_version_quad(&pkg_version);
+    let quad_comma = format!("{},{},{},{}", quad.0, quad.1, quad.2, quad.3);
+    let quad_dot = format!("{}.{}.{}.{}", quad.0, quad.1, quad.2, quad.3);
+
+    // Copiar recursos a OUT_DIR para evitar problemas de espacios en rutas con windres.
+    let staged_ico = out_dir.join("sansihud.ico");
+    let _ = fs::copy(&ico_file, &staged_ico);
+
+    // Nota: el manifiesto RT_MANIFEST (asInvoker + ComCtl32 v6 + PerMonitorV2) lo reemplaza
+    // scripts/package.ps1 con UpdateResource porque MinGW ld ya enlaza default-manifest.o
+    // y embeber otro recurso tipo 24 produce ".rsrc merge failure: multiple non-default manifests".
+    let rc_contents = format!(
+        "1 ICON \"sansihud.ico\"\n\
+         1 VERSIONINFO\n\
+         FILEVERSION {quad_comma}\n\
+         PRODUCTVERSION {quad_comma}\n\
+         FILEFLAGSMASK 0x3fL\n\
+         FILEFLAGS 0x0L\n\
+         FILEOS 0x40004L\n\
+         FILETYPE 0x1L\n\
+         FILESUBTYPE 0x0L\n\
+         BEGIN\n\
+           BLOCK \"StringFileInfo\"\n\
+           BEGIN\n\
+             BLOCK \"0C0A04B0\"\n\
+             BEGIN\n\
+               VALUE \"CompanyName\", \"Sansiraka\"\n\
+               VALUE \"FileDescription\", \"SansiHUD - Monitor de Rendimiento\"\n\
+               VALUE \"FileVersion\", \"{quad_dot}\"\n\
+               VALUE \"InternalName\", \"sansihud\"\n\
+               VALUE \"LegalCopyright\", \"Copyright (c) 2026 Sansiraka (MIT). PawnIO.Modules (LGPL-2.1-or-later).\"\n\
+               VALUE \"OriginalFilename\", \"sansihud.exe\"\n\
+               VALUE \"ProductName\", \"SansiHUD\"\n\
+               VALUE \"ProductVersion\", \"{pkg_version}\"\n\
+             END\n\
+           END\n\
+           BLOCK \"VarFileInfo\"\n\
+           BEGIN\n\
+             VALUE \"Translation\", 0x0C0A, 1200\n\
+           END\n\
+         END\n"
+    );
+
+    let gen_rc = out_dir.join("sansihud_gen.rc");
+    if fs::write(&gen_rc, rc_contents).is_err() {
         return;
     }
 
     let res_obj = out_dir.join("sansihud_res.o");
     let windres = find_windres_executable();
     let status = Command::new(&windres)
-        .current_dir(&res_dir)
-        .args(["sansihud.rc", "-O", "coff", "-o"])
+        .current_dir(out_dir)
+        .args(["-c", "65001", "sansihud_gen.rc", "-O", "coff", "-o"])
         .arg(&res_obj)
         .status();
 
@@ -75,7 +135,7 @@ fn embed_windows_resources(manifest_dir: &Path, out_dir: &Path) {
         }
         Ok(s) => {
             println!(
-                "cargo:warning=windres falló al compilar sansihud.rc (código {s:?}); se omitió el icono"
+                "cargo:warning=windres falló al compilar sansihud_gen.rc (código {s:?}); se omitió el recurso Win32"
             );
         }
         Err(e) => {

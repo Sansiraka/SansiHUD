@@ -1,7 +1,8 @@
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, State};
-use axum::http::{header, StatusCode};
-use axum::response::{Html, IntoResponse, Json};
+use axum::extract::{Path, Request, State};
+use axum::http::{header, Method, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{Html, IntoResponse, Json, Response};
 use axum::routing::{get, post, put};
 use axum::Router;
 use monitor_core::{AppConfig, CaptureMode, SceneProfile, TelemetrySnapshot};
@@ -22,6 +23,8 @@ pub struct SystemStatus {
     pub is_elevated: bool,
     pub autostart_enabled: bool,
     pub autostart_mode: String,
+    #[serde(default)]
+    pub hotkey_warning: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -33,6 +36,7 @@ pub struct SystemActionResult {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct StatePayload {
+    pub app_version: String,
     pub config: AppConfig,
     pub telemetry: TelemetrySnapshot,
     pub system: SystemStatus,
@@ -67,6 +71,10 @@ enum ClientWsMessage {
     SetCaptureMode { mode: CaptureMode },
     SetSkipElevationPrompt { skip: bool },
     SetAutostart { enabled: bool },
+    SetHotkeys {
+        toggle_hotkey: String,
+        cycle_scene_hotkey: String,
+    },
     UpdateConfig { config: AppConfig },
 }
 
@@ -74,6 +82,7 @@ enum ClientWsMessage {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerWsEvent {
     FullState {
+        app_version: String,
         config: AppConfig,
         telemetry: TelemetrySnapshot,
         system: SystemStatus,
@@ -165,7 +174,88 @@ pub fn build_router(state: Arc<WebAppState>) -> Router {
         .route("/api/system/autostart", post(post_system_autostart))
         .route("/api/system/relaunch-admin", post(post_relaunch_admin))
         .route("/ws", get(ws_handler))
+        .layer(middleware::from_fn(local_origin_guard))
         .with_state(state)
+}
+
+/// Bloquea DNS rebinding y peticiones cross-site (CSRF / CSWSH) contra el servidor local.
+async fn local_origin_guard(req: Request, next: Next) -> Response {
+    let headers = req.headers();
+    let Some(host_raw) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else {
+        return (StatusCode::FORBIDDEN, "Cabecera Host ausente o inválida").into_response();
+    };
+    let host_trim = host_raw.trim();
+    if !is_loopback_authority(host_trim) {
+        return (StatusCode::FORBIDDEN, "Host no permitido").into_response();
+    }
+
+    let is_ws = req.uri().path() == "/ws";
+    let is_mutating = matches!(
+        *req.method(),
+        Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+    );
+
+    if let Some(origin_raw) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+        if !is_matching_local_origin(origin_raw.trim(), host_trim) {
+            return (StatusCode::FORBIDDEN, "Origin no permitido").into_response();
+        }
+    }
+
+    if (is_ws || is_mutating)
+        && headers
+            .get("sec-fetch-site")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|s| s.trim().eq_ignore_ascii_case("cross-site"))
+    {
+        return (StatusCode::FORBIDDEN, "Petición cross-site bloqueada").into_response();
+    }
+
+    next.run(req).await
+}
+
+fn is_loopback_authority(authority: &str) -> bool {
+    if authority.is_empty() || authority.contains(['/', '\\', '@', ' ', '\t']) {
+        return false;
+    }
+    let (host, port_opt) = if let Some(rest) = authority.strip_prefix('[') {
+        let Some(end) = rest.find(']') else {
+            return false;
+        };
+        let host = &authority[..=end + 1];
+        let tail = &rest[end + 1..];
+        if tail.is_empty() {
+            (host, None)
+        } else if let Some(port) = tail.strip_prefix(':') {
+            (host, Some(port))
+        } else {
+            return false;
+        }
+    } else if let Some((h, p)) = authority.rsplit_once(':') {
+        if h.contains(':') {
+            return false;
+        }
+        (h, Some(p))
+    } else {
+        (authority, None)
+    };
+
+    if let Some(port) = port_opt {
+        if port.is_empty() || port.parse::<u16>().ok().is_none_or(|p| p == 0) {
+            return false;
+        }
+    }
+
+    host.eq_ignore_ascii_case("127.0.0.1")
+        || host.eq_ignore_ascii_case("localhost")
+        || host == "[::1]"
+}
+
+fn is_matching_local_origin(origin: &str, host_authority: &str) -> bool {
+    let Some(origin_authority) = origin.strip_prefix("http://") else {
+        return false;
+    };
+    is_loopback_authority(origin_authority)
+        && origin_authority.eq_ignore_ascii_case(host_authority)
 }
 
 pub async fn serve_web_server(port: u16, state: Arc<WebAppState>) -> Result<(), String> {
@@ -215,6 +305,7 @@ async fn get_state(State(state): State<Arc<WebAppState>>) -> Json<StatePayload> 
         .map(|s| (*s).to_string())
         .collect();
     Json(StatePayload {
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
         config,
         telemetry,
         system,
@@ -360,6 +451,7 @@ async fn handle_ws(mut socket: WebSocket, state: Arc<WebAppState>) {
             .map(|s| (*s).to_string())
             .collect();
         serde_json::to_string(&ServerWsEvent::FullState {
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
             config,
             telemetry,
             system,
@@ -472,6 +564,19 @@ fn apply_ws_command(state: &Arc<WebAppState>, cmd: ClientWsMessage) {
             }
             ClientWsMessage::SetSkipElevationPrompt { skip } => {
                 cfg.skip_elevation_prompt = skip;
+            }
+            ClientWsMessage::SetHotkeys {
+                toggle_hotkey,
+                cycle_scene_hotkey,
+            } => {
+                let t = toggle_hotkey.trim();
+                let c = cycle_scene_hotkey.trim();
+                if !t.is_empty() {
+                    cfg.toggle_hotkey = t.to_string();
+                }
+                if !c.is_empty() {
+                    cfg.cycle_scene_hotkey = c.to_string();
+                }
             }
             ClientWsMessage::SetAutostart { .. } => unreachable!(),
             ClientWsMessage::UpdateConfig { mut config } => {
@@ -598,5 +703,100 @@ mod tests {
 
         apply_ws_command(&state, ClientWsMessage::SetSkipElevationPrompt { skip: true });
         assert!(state.config.read().unwrap().skip_elevation_prompt);
+    }
+
+    #[tokio::test]
+    async fn local_origin_guard_blocks_rebinding_csrf_and_cswsh() {
+        let (ws_tx, _) = broadcast::channel(8);
+        let state = Arc::new(WebAppState {
+            config: RwLock::new(AppConfig::default()),
+            telemetry: RwLock::new(TelemetrySnapshot::default()),
+            ws_tx,
+            ws_clients: AtomicUsize::new(0),
+            actions: Arc::new(DummyActions),
+        });
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, build_router(state)).await;
+        });
+
+        let send_raw = |req: String| async move {
+            let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+            stream.write_all(req.as_bytes()).await.unwrap();
+            let mut resp = String::new();
+            stream.read_to_string(&mut resp).await.unwrap();
+            resp
+        };
+
+        // Host ajeno (DNS rebinding) -> 403
+        let r1 = send_raw(
+            "GET /api/state HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n"
+                .to_string(),
+        )
+        .await;
+        assert!(r1.starts_with("HTTP/1.1 403"), "unexpected: {r1}");
+
+        // Origin externo en endpoint sensible -> 403
+        let r2 = send_raw(format!(
+            "POST /api/hook/attach HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: https://evil.example\r\nContent-Type: application/json\r\nContent-Length: 10\r\nConnection: close\r\n\r\n{{\"pid\":10}}",
+            addr.port()
+        ))
+        .await;
+        assert!(r2.starts_with("HTTP/1.1 403"), "unexpected: {r2}");
+
+        // Otro puerto local en Origin -> 403
+        let r3 = send_raw(format!(
+            "POST /api/system/relaunch-admin HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:9999\r\nConnection: close\r\n\r\n",
+            addr.port()
+        ))
+        .await;
+        assert!(r3.starts_with("HTTP/1.1 403"), "unexpected: {r3}");
+
+        // WebSocket con Origin externo (CSWSH) -> 403
+        let mut ws_stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let ws_req = format!(
+            "GET /ws HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: https://evil.example\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+            addr.port()
+        );
+        ws_stream.write_all(ws_req.as_bytes()).await.unwrap();
+        let mut ws_buf = [0u8; 256];
+        let n = ws_stream.read(&mut ws_buf).await.unwrap();
+        let r4 = String::from_utf8_lossy(&ws_buf[..n]);
+        assert!(r4.starts_with("HTTP/1.1 403"), "unexpected: {r4}");
+
+        // Origin: null -> 403
+        let r5 = send_raw(format!(
+            "POST /api/overlay/toggle HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: null\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}",
+            addr.port()
+        ))
+        .await;
+        assert!(r5.starts_with("HTTP/1.1 403"), "unexpected: {r5}");
+
+        // Sec-Fetch-Site: cross-site -> 403
+        let r6 = send_raw(format!(
+            "POST /api/overlay/toggle HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nSec-Fetch-Site: cross-site\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}",
+            addr.port()
+        ))
+        .await;
+        assert!(r6.starts_with("HTTP/1.1 403"), "unexpected: {r6}");
+
+        // Mismo origen local -> 200 OK
+        let r7 = send_raw(format!(
+            "POST /api/overlay/toggle HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:{}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}",
+            addr.port(),
+            addr.port()
+        ))
+        .await;
+        assert!(r7.starts_with("HTTP/1.1 200 OK"), "unexpected: {r7}");
+
+        // OBS / navegador local via localhost sin Origin -> 200 OK
+        let r8 = send_raw(format!(
+            "GET /obs HTTP/1.1\r\nHost: localhost:{}\r\nConnection: close\r\n\r\n",
+            addr.port()
+        ))
+        .await;
+        assert!(r8.starts_with("HTTP/1.1 200 OK"), "unexpected: {r8}");
     }
 }

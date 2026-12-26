@@ -28,8 +28,8 @@ Monitor de rendimiento (*overlay* en pantalla) para juegos en Windows diseñado 
 | `crates/monitor-hook` | DLL opcional `sansihud_hook.dll` con hook DX11 `IDXGISwapChain::Present` para *Fullscreen Exclusivo*. |
 | `crates/monitor-web` | Servidor local `axum` HTTP + WebSocket, API REST y UI estática embebida (`index.html`, `app.js`, `styles.css`, `obs.html`). |
 | `crates/monitor-app` | Ejecutable `sansihud.exe`: CLI, instancia única, bandeja del sistema, diálogo de elevación UAC, inicio automático e inyección *opt-in* con filtro Anti-Cheat. |
-| `modules/` | Módulos externos oficiales de PawnIO (`IntelMSR.bin`, `AMDFamily17.bin`) y su licencia LGPL-2.1 (`COPYING`). |
-| `packaging/` y `scripts/` | Scripts de empaquetado (`package.ps1`), instalador/desinstalador `.bat` + `.ps1`, guía `LEEME.txt` y script opcional `SansiHUD.iss` para Inno Setup 6. |
+| `modules/` | Módulos externos oficiales de PawnIO.Modules (`IntelMSR.bin`, `AMDFamily17.bin`) y su licencia `LGPL-2.1-or-later` (`COPYING`). |
+| `packaging/` y `scripts/` | Scripts de empaquetado (`package.ps1`), instalador gráfico Inno Setup 6 (`SansiHUD.iss`), instalador/desinstalador portátil (`.bat` + `.ps1`), `LEEME.txt` y `LICENCIAS.txt`. |
 
 ### Escenarios de Captura
 
@@ -84,7 +84,7 @@ cargo run -p monitor-app -- --simulate --open
 ## 🧪 Testing
 
 ```powershell
-# Ejecutar los 27 tests unitarios/integración del workspace
+# Ejecutar los 32 tests unitarios/integración del workspace
 cargo test --workspace
 ```
 
@@ -93,12 +93,18 @@ Los tests cubren: validación Anti-Cheat y formateo de argumentos (`monitor-app`
 ## 📦 Empaquetar y Compartir
 
 ```powershell
-# Compila en release, verifica dependencias Win32 y genera dist\SansiHUD-v0.2.0-Windows-x64.zip
+# Compila en release, ejecuta tests, verifica dependencias Win32 y genera:
+# - dist\SansiHUD-Setup-v1.0.0.exe (instalador Inno Setup 6)
+# - dist\SansiHUD-v1.0.0-Windows-x64.zip (paquete portátil)
+# - dist\SHA256SUMS.txt
 .\scripts\package.ps1
 ```
 
-- El ZIP generado incluye `Instalar_SansiHUD.bat` (instala en `C:\Program Files\SansiHUD`, instala PawnIO vía `winget` si falta, crea accesos directos, registra desinstalador y permite configurar inicio automático), `Desinstalar_SansiHUD.bat`, `LEEME.txt`, `modules/` y `SHA256SUMS.txt`.
-- Adicionalmente, [packaging/SansiHUD.iss](packaging/SansiHUD.iss) permite compilar un instalador gráfico opcional con **Inno Setup 6**.
+- **Instalador gráfico (`.exe`):** `SansiHUD-Setup-v1.0.0.exe` (generado desde [packaging/SansiHUD.iss](packaging/SansiHUD.iss)) instala en `C:\Program Files\SansiHUD`, muestra licencias (`MIT` + `LGPL-2.1-or-later` + aviso de driver externo PawnIO), permite elegir inicio automático con Windows, instala PawnIO si falta (con aviso si falla `winget` o no hay red), mantiene `sansihud_hook.dll` como **componente opcional desmarcado por defecto** para reducir falsos positivos de antivirus y soporta actualizaciones limpias (`AppId` fijo) y desinstalación completa.
+- **Paquete portátil (`.zip`):** incluye `Instalar_SansiHUD.bat`, `Desinstalar_SansiHUD.bat`, `LEEME.txt`, `LICENSE`, `LICENCIAS.txt`, `modules/` y `SHA256SUMS.txt`.
+- **Logs y diagnóstico:** en ejecución GUI los registros rotativos se guardan en `%LOCALAPPDATA%\SansiHUD\logs\sansihud.log` (máx. 3 archivos × 2 MB), incluyendo cualquier pánico o error crítico de arranque.
+- **Seguridad del servidor local:** `http://127.0.0.1:4848` valida las cabeceras `Host`, `Origin` y `Sec-Fetch-Site` para bloquear *DNS rebinding*, CSRF y *Cross-Site WebSocket Hijacking* (CSWSH).
+- **Limitaciones de compatibilidad:** el hook opcional `sansihud_hook.dll` es exclusivamente **DX11 x64** (no soporta juegos de 32 bits/x86 ni DX12/Vulkan/OpenGL en *Fullscreen Exclusivo*).
 - **Nota sobre SmartScreen:** al no contar aún con firma digital comercial, Windows SmartScreen puede mostrar una advertencia al ejecutar por primera vez (`Más información → Ejecutar de todas formas`).
 
 ## 🔐 Permisos (ETW, Kernel-Network y PawnIO)
@@ -114,11 +120,10 @@ Add-LocalGroupMember -SID "S-1-5-32-559" -Member "$env:USERNAME"
 
 ## ⌨️ Inicio Automático y Atajos
 
-- **Inicio automático:** activable desde el editor web, el menú de la bandeja del sistema (`Iniciar al iniciar sesión en Windows`) o `Instalar_SansiHUD.bat`. Con permisos elevados crea la tarea `SansiHUD_Autostart`; como usuario estándar usa `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
-- **`F9`:** mostrar / ocultar el overlay en pantalla.
-- **`F10`:** cambiar entre escenas guardadas.
+- **Inicio automático:** activable desde el editor web, el menú de la bandeja del sistema (`Iniciar al iniciar sesión en Windows`), el instalador `.exe` o `Instalar_SansiHUD.bat`. Con permisos elevados crea la tarea `SansiHUD_Autostart`; como usuario estándar usa `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+- **Atajos configurables:** por defecto `F9` (mostrar/ocultar overlay) y `F10` (cambiar entre escenas guardadas). Editables en vivo desde *Ajustes avanzados* (`F1–F12`, letras/números, `Insert`, `Home`, `End`, `Delete`, `PageUp`/`PageDown`, `Space` y modificadores `Ctrl`/`Alt`/`Shift`).
 - **Bandeja del sistema:** doble clic abre el editor web local; clic derecho abre el menú rápido.
 
 ## 📄 Licencia
 
-El código de SansiHUD está bajo licencia **MIT**. Los módulos binarios externos en `modules/` (`IntelMSR.bin`, `AMDFamily17.bin`) pertenecen a **PawnIO.Modules** bajo licencia **LGPL-2.1** (ver [modules/COPYING](modules/COPYING)).
+El código de SansiHUD está bajo licencia **MIT** (ver [LICENSE](LICENSE)) y sus dependencias Rust de `Cargo.lock` usan únicamente licencias permisivas (`MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `BSL-1.0`, `Unlicense`, `Unicode-3.0`). Los módulos binarios externos en `modules/` (`IntelMSR.bin`, `AMDFamily17.bin`) pertenecen a **PawnIO.Modules** bajo licencia **LGPL-2.1-or-later** (ver [modules/COPYING](modules/COPYING)). El driver opcional **PawnIO** no se redistribuye con SansiHUD y se instala externamente bajo su propia licencia (**GPL-2.0-or-later** con excepciones del autor). Ver detalle completo en [packaging/LICENCIAS.txt](packaging/LICENCIAS.txt).

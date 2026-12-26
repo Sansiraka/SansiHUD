@@ -29,6 +29,7 @@
   const HIGHER_IS_BETTER = new Set(["fps", "one_percent_low", "zero_one_percent_low"]);
 
   let appConfig = null;
+  let appVersion = "";
   let telemetry = null;
   let systemStatus = null;
   let builtinPresetIds = new Set(["barra-inline", "esports", "esports-minimal", "full-telemetry", "top-bar"]);
@@ -1268,8 +1269,26 @@
   $("btn-open-advanced").addEventListener("click", () => {
     const sc = activeScene();
     if (sc) $("json-textarea").value = JSON.stringify(sc, null, 2);
+    if (appConfig) {
+      const hkT = $("hk-toggle");
+      const hkC = $("hk-cycle");
+      if (hkT) hkT.value = appConfig.toggle_hotkey || "F9";
+      if (hkC) hkC.value = appConfig.cycle_scene_hotkey || "F10";
+    }
     loadProcesses();
   });
+
+  const elBtnSaveHotkeys = $("btn-save-hotkeys");
+  if (elBtnSaveHotkeys) {
+    elBtnSaveHotkeys.addEventListener("click", () => {
+      const toggle_hotkey = ($("hk-toggle")?.value || "").trim() || "F9";
+      const cycle_scene_hotkey = ($("hk-cycle")?.value || "").trim() || "F10";
+      sendWs({ type: "set_hotkeys", toggle_hotkey, cycle_scene_hotkey });
+      const fb = $("hk-feedback");
+      if (fb) fb.textContent = "Aplicando atajos…";
+      announce(`Atajos actualizados: ${toggle_hotkey} / ${cycle_scene_hotkey}`);
+    });
+  }
   $("btn-refresh-procs").addEventListener("click", loadProcesses);
 
   $("btn-copy-json").addEventListener("click", async () => {
@@ -1364,6 +1383,22 @@
     if (elevBox) {
       elevBox.hidden = Boolean(systemStatus.is_elevated);
     }
+
+    const hkFb = $("hk-feedback");
+    if (hkFb) {
+      if (systemStatus.hotkey_warning) {
+        hkFb.textContent = systemStatus.hotkey_warning;
+      } else if (hkFb.textContent === "Aplicando atajos…") {
+        hkFb.textContent = "Atajos registrados correctamente.";
+      }
+    }
+  }
+
+  function renderVersionLabels() {
+    const verEl = $("app-version");
+    if (verEl && appVersion) verEl.textContent = `v${appVersion}`;
+    const aboutEl = $("about-version");
+    if (aboutEl && appVersion) aboutEl.textContent = `SansiHUD v${appVersion}`;
   }
 
   const elChkAutostart = $("chk-autostart");
@@ -1431,12 +1466,14 @@
     ws.addEventListener("message", (ev) => {
       const msg = JSON.parse(ev.data);
       if (msg.type === "full_state") {
+        appVersion = msg.app_version || "";
         appConfig = msg.config;
         telemetry = msg.telemetry;
         systemStatus = msg.system || null;
         if (Array.isArray(msg.builtin_preset_ids)) {
           builtinPresetIds = new Set(msg.builtin_preset_ids);
         }
+        renderVersionLabels();
         renderTopbar();
         renderTelemetrySummary();
         renderSystemStatus();

@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "monitor-app"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "monitor-core",
  "monitor-overlay",
@@ -383,7 +383,7 @@ dependencies = [
 
 [[package]]
 name = "monitor-core"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -391,7 +391,7 @@ dependencies = [
 
 [[package]]
 name = "monitor-hook"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "monitor-core",
  "windows",
@@ -399,7 +399,7 @@ dependencies = [
 
 [[package]]
 name = "monitor-overlay"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "monitor-core",
  "tracing",
@@ -408,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "monitor-telemetry"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "monitor-core",
  "serde_json",
@@ -418,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "monitor-web"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "monitor-core",

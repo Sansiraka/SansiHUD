@@ -11,7 +11,8 @@ use windows::Win32::Graphics::Gdi::{AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_SHIFT,
-    VK_F1, VK_F10, VK_F11, VK_F12, VK_F2, VK_F3, VK_F4, VK_F5, VK_F6, VK_F7, VK_F8, VK_F9,
+    VK_DELETE, VK_END, VK_F1, VK_F10, VK_F11, VK_F12, VK_F2, VK_F3, VK_F4, VK_F5, VK_F6, VK_F7,
+    VK_F8, VK_F9, VK_HOME, VK_INSERT, VK_NEXT, VK_PRIOR, VK_SPACE, VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
@@ -24,6 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 const WM_APP_REFRESH: u32 = WM_APP + 1;
 const WM_APP_SHUTDOWN: u32 = WM_APP + 2;
+const WM_APP_UPDATE_HOTKEYS: u32 = WM_APP + 3;
 const HOTKEY_TOGGLE_ID: i32 = 1;
 const HOTKEY_CYCLE_ID: i32 = 2;
 
@@ -33,6 +35,10 @@ pub enum OverlayCommand {
         scene: SceneProfile,
         telemetry: TelemetrySnapshot,
         visible: bool,
+    },
+    UpdateHotkeys {
+        toggle_hotkey: String,
+        cycle_hotkey: String,
     },
     Shutdown,
 }
@@ -47,6 +53,9 @@ struct OverlaySharedState {
     scene: SceneProfile,
     telemetry: TelemetrySnapshot,
     visible: bool,
+    toggle_hotkey: String,
+    cycle_hotkey: String,
+    hotkey_warning: Option<String>,
 }
 
 struct WindowUserData {
@@ -74,18 +83,17 @@ impl OverlayHandle {
             scene: initial_scene,
             telemetry: TelemetrySnapshot::default(),
             visible: initial_visible,
+            toggle_hotkey: toggle_hotkey.to_string(),
+            cycle_hotkey: cycle_hotkey.to_string(),
+            hotkey_warning: None,
         }));
         let state_clone = Arc::clone(&state);
         let (ready_tx, ready_rx) = mpsc::channel::<Result<usize, String>>();
         let (hotkey_tx, hotkey_rx) = mpsc::channel::<HotkeyEvent>();
-        let toggle_hk = toggle_hotkey.to_string();
-        let cycle_hk = cycle_hotkey.to_string();
 
         let thread = thread::Builder::new()
             .name("sansihud-overlay".to_string())
-            .spawn(move || {
-                run_overlay_thread(state_clone, &toggle_hk, &cycle_hk, hotkey_tx, ready_tx)
-            })
+            .spawn(move || run_overlay_thread(state_clone, hotkey_tx, ready_tx))
             .map_err(|e| format!("No se pudo lanzar hilo overlay: {e}"))?;
 
         let hwnd_raw = ready_rx
@@ -102,6 +110,10 @@ impl OverlayHandle {
 
     pub fn poll_hotkey(&self) -> Option<HotkeyEvent> {
         self.hotkey_rx.try_recv().ok()
+    }
+
+    pub fn hotkey_warning(&self) -> Option<String> {
+        self.state.lock().ok().and_then(|s| s.hotkey_warning.clone())
     }
 
     pub fn send(&self, cmd: OverlayCommand) {
@@ -124,6 +136,18 @@ impl OverlayHandle {
                     let _ = PostMessageW(hwnd, WM_APP_REFRESH, WPARAM(0), LPARAM(0));
                 }
             }
+            OverlayCommand::UpdateHotkeys {
+                toggle_hotkey,
+                cycle_hotkey,
+            } => {
+                if let Ok(mut st) = self.state.lock() {
+                    st.toggle_hotkey = toggle_hotkey;
+                    st.cycle_hotkey = cycle_hotkey;
+                }
+                unsafe {
+                    let _ = PostMessageW(hwnd, WM_APP_UPDATE_HOTKEYS, WPARAM(0), LPARAM(0));
+                }
+            }
             OverlayCommand::Shutdown => unsafe {
                 let _ = PostMessageW(hwnd, WM_APP_SHUTDOWN, WPARAM(0), LPARAM(0));
             },
@@ -142,8 +166,6 @@ impl Drop for OverlayHandle {
 
 fn run_overlay_thread(
     state: Arc<Mutex<OverlaySharedState>>,
-    toggle_hotkey: &str,
-    cycle_hotkey: &str,
     hotkey_tx: Sender<HotkeyEvent>,
     ready_tx: mpsc::Sender<Result<usize, String>>,
 ) {
@@ -220,15 +242,8 @@ fn run_overlay_thread(
         );
     }
 
-    if let Some((mods, vk)) = parse_hotkey(toggle_hotkey) {
-        if unsafe { RegisterHotKey(hwnd, HOTKEY_TOGGLE_ID, mods, vk) }.is_err() {
-            warn!("No se pudo registrar hotkey global '{}'", toggle_hotkey);
-        }
-    }
-    if let Some((mods, vk)) = parse_hotkey(cycle_hotkey) {
-        if unsafe { RegisterHotKey(hwnd, HOTKEY_CYCLE_ID, mods, vk) }.is_err() {
-            warn!("No se pudo registrar hotkey global '{}'", cycle_hotkey);
-        }
+    unsafe {
+        register_configured_hotkeys(hwnd, &(*user_ptr).state);
     }
 
     unsafe {
@@ -285,6 +300,17 @@ unsafe extern "system" fn overlay_wnd_proc(
                     }
                     _ => {}
                 }
+            }
+            LRESULT(0)
+        }
+        WM_APP_UPDATE_HOTKEYS => {
+            let ptr = windows::Win32::UI::WindowsAndMessaging::GetWindowLongPtrW(
+                hwnd,
+                windows::Win32::UI::WindowsAndMessaging::GWLP_USERDATA,
+            ) as *mut WindowUserData;
+            if !ptr.is_null() {
+                let data = &*ptr;
+                register_configured_hotkeys(hwnd, &data.state);
             }
             LRESULT(0)
         }
@@ -384,12 +410,58 @@ unsafe fn paint_overlay(hwnd: HWND, data: &mut WindowUserData) {
     }
 }
 
+unsafe fn register_configured_hotkeys(hwnd: HWND, state: &Arc<Mutex<OverlaySharedState>>) {
+    let _ = UnregisterHotKey(hwnd, HOTKEY_TOGGLE_ID);
+    let _ = UnregisterHotKey(hwnd, HOTKEY_CYCLE_ID);
+
+    let Ok((toggle_spec, cycle_spec)) = state
+        .lock()
+        .map(|s| (s.toggle_hotkey.clone(), s.cycle_hotkey.clone()))
+    else {
+        return;
+    };
+
+    let mut warnings = Vec::new();
+
+    for (id, label, spec) in [
+        (HOTKEY_TOGGLE_ID, "mostrar/ocultar", toggle_spec.trim()),
+        (HOTKEY_CYCLE_ID, "cambiar escena", cycle_spec.trim()),
+    ] {
+        if spec.is_empty() {
+            continue;
+        }
+        match parse_hotkey(spec) {
+            Some((mods, vk)) => {
+                if RegisterHotKey(hwnd, id, mods, vk).is_err() {
+                    let msg = format!("Atajo '{spec}' ({label}) ocupado o no disponible.");
+                    warn!("{msg}");
+                    warnings.push(msg);
+                }
+            }
+            None => {
+                let msg = format!("Atajo '{spec}' ({label}) no reconocido.");
+                warn!("{msg}");
+                warnings.push(msg);
+            }
+        }
+    }
+
+    if let Ok(mut st) = state.lock() {
+        st.hotkey_warning = if warnings.is_empty() {
+            None
+        } else {
+            Some(warnings.join(" "))
+        };
+    }
+}
+
 fn parse_hotkey(spec: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
     let mut mods = HOT_KEY_MODIFIERS(0);
     let mut vk: Option<u32> = None;
 
     for part in spec.split('+').map(|s| s.trim().to_ascii_uppercase()) {
         match part.as_str() {
+            "" => {}
             "ALT" => mods |= MOD_ALT,
             "CTRL" | "CONTROL" => mods |= MOD_CONTROL,
             "SHIFT" => mods |= MOD_SHIFT,
@@ -405,13 +477,23 @@ fn parse_hotkey(spec: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
             "F10" => vk = Some(VK_F10.0 as u32),
             "F11" => vk = Some(VK_F11.0 as u32),
             "F12" => vk = Some(VK_F12.0 as u32),
+            "INSERT" | "INS" => vk = Some(VK_INSERT.0 as u32),
+            "DELETE" | "DEL" => vk = Some(VK_DELETE.0 as u32),
+            "HOME" => vk = Some(VK_HOME.0 as u32),
+            "END" => vk = Some(VK_END.0 as u32),
+            "PAGEUP" | "PGUP" => vk = Some(VK_PRIOR.0 as u32),
+            "PAGEDOWN" | "PGDN" => vk = Some(VK_NEXT.0 as u32),
+            "SPACE" => vk = Some(VK_SPACE.0 as u32),
+            "TAB" => vk = Some(VK_TAB.0 as u32),
             s if s.len() == 1 => {
                 let b = s.as_bytes()[0];
                 if b.is_ascii_alphanumeric() {
                     vk = Some(b as u32);
+                } else {
+                    return None;
                 }
             }
-            _ => {}
+            _ => return None,
         }
     }
 
@@ -449,5 +531,24 @@ mod tests {
         }
         assert_eq!(rect.right - rect.left, scene.width as i32);
         assert_eq!(rect.bottom - rect.top, scene.height as i32);
+    }
+
+    #[test]
+    fn parses_extended_hotkeys_and_rejects_invalid_tokens() {
+        assert_eq!(parse_hotkey("F9"), Some((HOT_KEY_MODIFIERS(0), VK_F9.0 as u32)));
+        assert_eq!(
+            parse_hotkey("Ctrl+Shift+O"),
+            Some((MOD_CONTROL | MOD_SHIFT, b'O' as u32))
+        );
+        assert_eq!(
+            parse_hotkey("Alt+Insert"),
+            Some((MOD_ALT, VK_INSERT.0 as u32))
+        );
+        assert_eq!(
+            parse_hotkey("Ctrl+PageUp"),
+            Some((MOD_CONTROL, VK_PRIOR.0 as u32))
+        );
+        assert!(parse_hotkey("Ctrl+TeclaInvalida").is_none());
+        assert!(parse_hotkey("").is_none());
     }
 }

@@ -48,7 +48,7 @@ try {
     New-Item -ItemType Directory -Force -Path $installDir | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $installDir "modules") | Out-Null
 
-    foreach ($file in @("sansihud.exe", "sansihud_hook.dll", "LEEME.txt", "Desinstalar.ps1", "Desinstalar_SansiHUD.bat")) {
+    foreach ($file in @("sansihud.exe", "sansihud_hook.dll", "LEEME.txt", "LICENSE", "LICENCIAS.txt", "Desinstalar.ps1", "Desinstalar_SansiHUD.bat")) {
         $src = Join-Path $sourceDir $file
         if (Test-Path $src) {
             Copy-Item -Path $src -Destination (Join-Path $installDir $file) -Force
@@ -117,9 +117,11 @@ try {
     New-Item -Path $uninstKey -Force | Out-Null
     $totalBytes = (Get-ChildItem -Path $installDir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
     $estKb = [int][Math]::Max(1, [Math]::Round($totalBytes / 1024))
+    $appVersion = (Get-Item $exePath).VersionInfo.ProductVersion
+    if (-not $appVersion) { $appVersion = "1.0.0" }
     Set-ItemProperty -Path $uninstKey -Name "DisplayName" -Value "SansiHUD"
-    Set-ItemProperty -Path $uninstKey -Name "DisplayVersion" -Value "0.2.0"
-    Set-ItemProperty -Path $uninstKey -Name "Publisher" -Value "SansiHUD"
+    Set-ItemProperty -Path $uninstKey -Name "DisplayVersion" -Value $appVersion
+    Set-ItemProperty -Path $uninstKey -Name "Publisher" -Value "Sansiraka"
     Set-ItemProperty -Path $uninstKey -Name "InstallLocation" -Value $installDir
     Set-ItemProperty -Path $uninstKey -Name "DisplayIcon" -Value "$exePath,0"
     Set-ItemProperty -Path $uninstKey -Name "UninstallString" -Value "`"$psExe`" -NoProfile -ExecutionPolicy Bypass -File `"$installDir\Desinstalar.ps1`""

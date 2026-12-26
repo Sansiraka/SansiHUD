@@ -1,36 +1,51 @@
 ===============================================================
-SansiHUD - Monitor de Rendimiento de Bajo Consumo para Windows
+SansiHUD v1.0.0 - Monitor de Rendimiento para Windows (x64)
 ===============================================================
 
-1. INSTALACION RECOMENDADA (1 clic)
-   - Haz doble clic en "Instalar_SansiHUD.bat".
+1. INSTALACION
+   - Recomendada (asistente grafico): ejecuta "SansiHUD-Setup-v1.0.0.exe".
+     Permite elegir inicio automatico con Windows, instalacion opcional del
+     driver firmado PawnIO y mantiene el Hook DX11 opcional (sansihud_hook.dll)
+     desmarcado por defecto para reducir falsos positivos de antivirus.
+   - Desde este paquete portatil (1 clic): haz doble clic en
+     "Instalar_SansiHUD.bat" para instalar en "C:\Program Files\SansiHUD".
    - Si Windows muestra "Windows protegio su PC" (SmartScreen), haz clic en
      "Mas informacion" -> "Ejecutar de todas formas" (ocurre porque el binario
      aun no cuenta con firma digital comercial).
-   - El instalador copiara SansiHUD en "C:\Program Files\SansiHUD", instalara
-     el driver firmado PawnIO si falta y creara los accesos directos.
-   - Podras desinstalarlo desde Configuracion de Windows -> Aplicaciones,
-     desde el Menu Inicio ("Desinstalar SansiHUD") o con "Desinstalar_SansiHUD.bat".
+   - Desinstalacion: Configuracion de Windows -> Aplicaciones, Menu Inicio
+     ("Desinstalar SansiHUD") o "Desinstalar_SansiHUD.bat".
 
 2. MODO PORTATIL Y PERMISOS DE ADMINISTRADOR
    - Tambien puedes ejecutar directamente "sansihud.exe" desde esta carpeta.
    - Al iniciar sin permisos elevados, SansiHUD mostrara un aviso recomendando
-     ejecutar como Administrador (o activar "Ejecutar este programa como
-     administrador" en Propiedades -> Compatibilidad) para habilitar PawnIO y ETW,
-     con la opcion de omitir el aviso para la siguiente vez.
-   - Requisitos para temperatura nativa de CPU en otro PC:
-     * Tener instalado PawnIO (https://pawnio.eu/ o "winget install namazso.PawnIO").
+     ejecutar como Administrador para habilitar PawnIO y ETW (puedes omitirlo
+     para futuros inicios).
+   - Para temperatura nativa de CPU en otro PC:
+     * Instalar PawnIO (https://pawnio.eu/ o "winget install namazso.PawnIO").
      * Mantener la carpeta "modules\" junto a "sansihud.exe".
 
-3. INICIO CON WINDOWS, ATAJOS Y USO DIARIO
-   - Puedes activar o desactivar el encendido al iniciar sesion en Windows desde
-     el instalador, el editor web o el menu del icono en la bandeja del sistema.
-   - F9  : Mostrar / Ocultar el overlay en pantalla.
-   - F10 : Cambiar entre tus escenas guardadas.
-   - Bandeja del sistema (reloj de Windows): doble clic abre el editor web
-     en http://127.0.0.1:4848; clic derecho abre el menu rapido.
+3. INICIO CON WINDOWS, ATAJOS, OBS Y REGISTROS
+   - Inicio automatico: activable desde el instalador, el editor web o el menu
+     del icono en la bandeja del sistema.
+   - Atajos globales por defecto:
+     * F9  : Mostrar / Ocultar el overlay en pantalla.
+     * F10 : Cambiar entre tus escenas guardadas.
+     Editables en vivo desde "Ajustes avanzados" en el editor web.
+   - Bandeja del sistema: doble clic abre http://127.0.0.1:4848 (protegido
+     contra accesos externos mediante validacion de Host/Origin).
    - Vista transparente para OBS Studio: http://127.0.0.1:4848/obs
+   - Registros de diagnostico (logs rotativos):
+     %LOCALAPPDATA%\SansiHUD\logs\sansihud.log
 
-4. LICENCIA DE MODULOS EXTERNOS
-   - Los archivos binarios en "modules\" (IntelMSR.bin y AMDFamily17.bin)
-     pertenecen a PawnIO.Modules bajo licencia LGPL-2.1 (ver modules\COPYING).
+4. LIMITACIONES CONOCIDAS
+   - El Hook DX11 opcional (sansihud_hook.dll) solo soporta juegos x64 sin
+     Anti-Cheat. No soporta procesos de 32 bits (x86) ni DX12/Vulkan/OpenGL
+     en modo Fullscreen Exclusivo.
+
+5. LICENCIAS Y ATRIBUCIONES
+   - SansiHUD se distribuye bajo licencia MIT (ver archivo LICENSE).
+   - Los archivos en "modules\" (IntelMSR.bin y AMDFamily17.bin) pertenecen a
+     PawnIO.Modules bajo licencia LGPL-2.1-or-later (ver modules\COPYING).
+   - El driver opcional PawnIO NO se incluye en este paquete (se descarga
+     aparte bajo su propia licencia GPL-2.0-or-later con excepciones).
+   - Detalle completo: ver LICENCIAS.txt.

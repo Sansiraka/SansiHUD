@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use std::ffi::c_void;
 use std::path::PathBuf;
 use windows::core::{PCSTR, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+use windows::Win32::Foundation::{CloseHandle, BOOL, INVALID_HANDLE_VALUE};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
@@ -12,7 +12,7 @@ use windows::Win32::System::Memory::{
     VirtualAllocEx, VirtualFreeEx, MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE,
 };
 use windows::Win32::System::Threading::{
-    CreateRemoteThread, OpenProcess, WaitForSingleObject, PROCESS_CREATE_THREAD,
+    CreateRemoteThread, IsWow64Process, OpenProcess, WaitForSingleObject, PROCESS_CREATE_THREAD,
     PROCESS_QUERY_INFORMATION, PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
 
@@ -173,6 +173,20 @@ pub fn attach_dx11_hook_to_pid(pid: u32) -> HookAttachResult {
             message: format!("No se pudo abrir el proceso PID {pid} (verifica arquitectura x64 o permisos)."),
         };
     };
+
+    // sansihud_hook.dll es solo x64: rechazar procesos 32-bit (WoW64) con mensaje claro.
+    let mut is_wow64 = BOOL(0);
+    if unsafe { IsWow64Process(proc_handle, &mut is_wow64) }.is_ok() && is_wow64.as_bool() {
+        unsafe {
+            let _ = CloseHandle(proc_handle);
+        }
+        return HookAttachResult {
+            ok: false,
+            message: format!(
+                "El proceso PID {pid} es de 32 bits (x86). El hook DX11 opcional solo soporta juegos x64; usa el modo ETW + Overlay transparente."
+            ),
+        };
+    }
 
     let dll_w: Vec<u16> = dll_path
         .to_string_lossy()

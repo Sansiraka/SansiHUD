@@ -1,0 +1,94 @@
+﻿========================================================================
+SansiHUD - Acuerdo de Licencia y Atribuciones de Terceros
+========================================================================
+
+1. SANSIHUD — LICENCIA MIT (texto oficial en inglés)
+------------------------------------------------------------------------
+Esta licencia aplica al código fuente y binarios propios de SansiHUD.
+No reemplaza la licencia de los módulos externos ubicados en "modules\"
+(ver sección 2) ni la del driver opcional PawnIO (ver sección 3).
+
+MIT License
+
+Copyright (c) 2026 Sansiraka
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Resumen informativo en español: puedes usar, copiar, modificar y distribuir
+SansiHUD libremente manteniendo el aviso de copyright y licencia anterior.
+El software se entrega "tal cual", sin garantías de ningún tipo.
+
+(El archivo original completo se instala también como LICENSE.)
+
+
+2. MÓDULOS EXTERNOS PAWNIO.MODULES — LGPL-2.1-or-later
+------------------------------------------------------------------------
+Los archivos binarios externos en la carpeta "modules\":
+  - modules\IntelMSR.bin
+  - modules\AMDFamily17.bin
+
+pertenecen al proyecto PawnIO.Modules (namazso y colaboradores) y se
+redistribuyen sin modificaciones como archivos independientes bajo la
+licencia GNU Lesser General Public License v2.1 o posterior
+(SPDX: LGPL-2.1-or-later).
+
+  - Texto completo de la licencia: modules\COPYING
+  - Código fuente oficial: https://github.com/namazso/PawnIO.Modules
+  - Estos archivos se cargan dinámicamente en tiempo de ejecución y pueden
+    ser reemplazados libremente por versiones compatibles compiladas por
+    el usuario. Se distribuyen SIN GARANTÍA ALGUNA, en los términos de la
+    propia LGPL-2.1.
+
+
+3. DRIVER OPCIONAL PAWNIO (NO INCLUIDO EN ESTE PAQUETE)
+------------------------------------------------------------------------
+SansiHUD NO empaqueta ni redistribuye el driver de kernel PawnIO ni
+PawnIOLib.dll. Si el usuario elige instalarlo (durante la instalación
+vía winget o manualmente), se obtiene desde su distribución oficial y se
+rige por su propia licencia:
+
+  - Proyecto y licencia: https://github.com/namazso/PawnIO
+    (GPL-2.0-or-later con excepciones especiales del autor; también
+    dispone de opciones de licenciamiento comercial/alternativo).
+  - Sitio oficial: https://pawnio.eu/
+
+
+4. DEPENDENCIAS DE TERCEROS (ECOSISTEMA RUST)
+------------------------------------------------------------------------
+SansiHUD se compila usando crates de código abierto con licencias
+permisivas (listados con versión exacta en Cargo.lock):
+  - MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, BSL-1.0, Unlicense
+    y Unicode-3.0 (ninguna dependencia GPL/AGPL/LGPL en Cargo.lock).
+
+Los textos legales de cada dependencia pueden consultarse en sus
+respectivos repositorios oficiales.
+
+
+5. AVISO SOBRE PERMISOS, ANTI-CHEAT Y HOOK DX11 OPCIONAL
+------------------------------------------------------------------------
+- Por defecto, SansiHUD captura FPS mediante ETW y muestra un overlay
+  transparente externo sin inyectar DLLs en los juegos.
+- El componente opcional "Hook DX11" (sansihud_hook.dll), desmarcado por
+  defecto en el instalador, está pensado exclusivamente para juegos
+  antiguos x64 en Fullscreen Exclusivo SIN sistemas Anti-Cheat.
+  Aunque incluye un filtro de bloqueo por nombre para procesos protegidos
+  conocidos, su uso en juegos en línea queda bajo responsabilidad del
+  usuario y no se recomienda activar en títulos con Anti-Cheat.
+- Los binarios actuales no cuentan con firma digital comercial; Windows
+  SmartScreen puede mostrar un aviso en la primera ejecución.

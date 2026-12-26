@@ -11,8 +11,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, ChangeWindowMessageFilterEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
     DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, KillTimer, LoadIconW,
     MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
-    SetForegroundWindow, SetTimer, TrackPopupMenu, IDI_APPLICATION, MB_ICONWARNING, MB_OK,
-    MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MSGFLT_ALLOW, SW_SHOWNORMAL,
+    SetForegroundWindow, SetTimer, TrackPopupMenu, IDI_APPLICATION, MB_ICONERROR, MB_ICONWARNING,
+    MB_OK, MF_CHECKED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, MSGFLT_ALLOW, SW_SHOWNORMAL,
     TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_APP, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK,
     WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
 };
@@ -309,6 +309,19 @@ pub fn show_warning_message(title: &str, message: &str) {
             PCWSTR(msg_w.as_ptr()),
             PCWSTR(title_w.as_ptr()),
             MB_OK | MB_ICONWARNING,
+        );
+    }
+}
+
+pub fn show_error_message(title: &str, message: &str) {
+    let title_w = to_wide(title);
+    let msg_w = to_wide(message);
+    unsafe {
+        let _ = MessageBoxW(
+            None,
+            PCWSTR(msg_w.as_ptr()),
+            PCWSTR(title_w.as_ptr()),
+            MB_OK | MB_ICONERROR,
         );
     }
 }

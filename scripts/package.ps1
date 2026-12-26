@@ -1,4 +1,4 @@
-param(
+﻿param(
     [switch]$SkipTests
 )
 
@@ -14,12 +14,26 @@ try {
 
     $running = Get-Process -Name "sansihud", "pulsehud" -ErrorAction SilentlyContinue
     if ($running) {
-        Write-Host "[0/5] Intentando cerrar instancia previa de SansiHUD..." -ForegroundColor Yellow
-        try {
-            $running | Stop-Process -Force -ErrorAction Stop
-            Start-Sleep -Milliseconds 300
-        } catch {
-            throw "SansiHUD esta abierto con permisos de Administrador (PID: $($running.Id -join ', ')). Cierralo desde el icono de la bandeja del sistema ('Salir de SansiHUD') y vuelve a ejecutar .\scripts\package.ps1."
+        $releaseExe = Join-Path $repoRoot "target\release\sansihud.exe"
+        $releaseLocked = $false
+        if (Test-Path $releaseExe) {
+            try {
+                $fs = [System.IO.File]::Open($releaseExe, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+                $fs.Close()
+            } catch {
+                $releaseLocked = $true
+            }
+        }
+        if ($releaseLocked) {
+            Write-Host "[0/5] Intentando cerrar instancia previa de SansiHUD que bloquea target\release..." -ForegroundColor Yellow
+            try {
+                $running | Stop-Process -Force -ErrorAction Stop
+                Start-Sleep -Milliseconds 300
+            } catch {
+                throw "SansiHUD esta abierto con permisos de Administrador y bloquea target\release (PID: $($running.Id -join ', ')). Cierralo desde la bandeja del sistema ('Salir de SansiHUD') y vuelve a ejecutar .\scripts\package.ps1."
+            }
+        } else {
+            Write-Host "[0/5] SansiHUD instalado esta activo (PID: $($running.Id -join ', ')), pero target\release esta libre; continuando..." -ForegroundColor Yellow
         }
     }
 
@@ -50,14 +64,20 @@ try {
 
     Write-Host "[4/5] Ensamblando paquete en dist\SansiHUD..." -ForegroundColor Cyan
     $cargoToml = Get-Content (Join-Path $repoRoot "Cargo.toml") -Raw
-    $appVersion = if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') { $Matches[1] } else { "0.2.0" }
+    $appVersion = if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') { $Matches[1] } else { "1.0.0" }
+    $verBase = ($appVersion -split '-')[0]
+    $verParts = @($verBase.Split('.'))
+    while ($verParts.Count -lt 4) { $verParts += "0" }
+    $appVersionQuad = ($verParts[0..3] -join '.')
     $distRoot = Join-Path $repoRoot "dist"
     $stageDir = Join-Path $distRoot "SansiHUD"
     $zipPath = Join-Path $distRoot "SansiHUD-v$appVersion-Windows-x64.zip"
+    $setupExePath = Join-Path $distRoot "SansiHUD-Setup-v$appVersion.exe"
     $sumsPath = Join-Path $distRoot "SHA256SUMS.txt"
 
     if (Test-Path $stageDir) { Remove-Item -Path $stageDir -Recurse -Force }
     Get-ChildItem -Path $distRoot -Filter "SansiHUD-v*-Windows-x64.zip" -ErrorAction SilentlyContinue | Remove-Item -Force
+    Get-ChildItem -Path $distRoot -Filter "SansiHUD-Setup-v*.exe" -ErrorAction SilentlyContinue | Remove-Item -Force
     New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "modules") | Out-Null
 
     Copy-Item "target\release\sansihud.exe" -Destination $stageDir -Force
@@ -68,11 +88,20 @@ try {
     Copy-Item "packaging\Desinstalar.ps1" -Destination $stageDir -Force
     Copy-Item "packaging\Desinstalar_SansiHUD.bat" -Destination $stageDir -Force
     Copy-Item "packaging\LEEME.txt" -Destination $stageDir -Force
+    Copy-Item "LICENSE" -Destination $stageDir -Force
+    Copy-Item "packaging\LICENCIAS.txt" -Destination $stageDir -Force
 
     # Reemplazar el manifiesto embebido por rustc con sansihud.manifest (asInvoker + ComCtl32 v6 + PerMonitorV2)
+    # inyectando dinámicamente la versión leída de Cargo.toml.
     $manifestPath = Join-Path $repoRoot "crates\monitor-app\resources\sansihud.manifest"
     $stagedExe = Join-Path $stageDir "sansihud.exe"
-    $manifestBytes = [System.IO.File]::ReadAllBytes($manifestPath)
+    $manifestText = [System.IO.File]::ReadAllText($manifestPath, [System.Text.Encoding]::UTF8)
+    $manifestText = [regex]::Replace(
+        $manifestText,
+        '(?s)(version=")[^"]+("[^>]*name="SansiHUD\.App")',
+        "`${1}$appVersionQuad`${2}"
+    )
+    $manifestBytes = [System.Text.Encoding]::UTF8.GetBytes($manifestText)
     Add-Type -TypeDefinition @"
 using System;
 using System.Collections.Generic;
@@ -138,15 +167,41 @@ public static class Win32ManifestUpdater {
     # Actualizar tambien target\release\sansihud.exe si se desea probar directamente desde target\release
     try { [Win32ManifestUpdater]::ReplaceManifest((Join-Path $repoRoot "target\release\sansihud.exe"), $manifestBytes) } catch {}
 
-    Write-Host "[5/5] Generando ZIP distribuible y SHA256SUMS.txt..." -ForegroundColor Cyan
+    Write-Host "[5/5] Generando ZIP distribuible, instalador .exe (si Inno Setup 6 está disponible) y SHA256SUMS.txt..." -ForegroundColor Cyan
     Compress-Archive -Path "$stageDir\*" -DestinationPath $zipPath -Force
+
+    $isccPath = $null
+    $isccCmd = Get-Command ISCC -ErrorAction SilentlyContinue
+    if ($isccCmd) {
+        $isccPath = $isccCmd.Source
+    } else {
+        foreach ($candidate in @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+        )) {
+            if ($candidate -and (Test-Path $candidate)) {
+                $isccPath = $candidate
+                break
+            }
+        }
+    }
+
+    if ($isccPath) {
+        Write-Host "      Compilando instalador Inno Setup con $isccPath..." -ForegroundColor Cyan
+        & $isccPath "/DMyAppVersion=$appVersion" "/DMyAppVersionQuad=$appVersionQuad" "packaging\SansiHUD.iss"
+        if ($LASTEXITCODE -ne 0) { throw "ISCC.exe falló al compilar packaging\SansiHUD.iss" }
+    } else {
+        Write-Warning "Inno Setup 6 (ISCC.exe) no encontrado; se omitió la generación de SansiHUD-Setup-v$appVersion.exe."
+    }
 
     $hashTargets = @(
         (Join-Path $stageDir "sansihud.exe"),
         (Join-Path $stageDir "sansihud_hook.dll"),
         (Join-Path $stageDir "modules\IntelMSR.bin"),
         (Join-Path $stageDir "modules\AMDFamily17.bin"),
-        $zipPath
+        $zipPath,
+        $setupExePath
     )
     $lines = foreach ($target in $hashTargets) {
         if (Test-Path $target) {
@@ -157,14 +212,11 @@ public static class Win32ManifestUpdater {
     }
     Set-Content -Path $sumsPath -Value $lines -Encoding UTF8
 
-    $iscc = Get-Command ISCC -ErrorAction SilentlyContinue
-    if ($iscc) {
-        Write-Host "Compilando instalador Inno Setup opcional..." -ForegroundColor Cyan
-        & $iscc.Source "packaging\SansiHUD.iss"
-    }
-
     Write-Host ""
-    Write-Host "Paquete listo en: $zipPath" -ForegroundColor Green
+    Write-Host "Paquete portátil listo en: $zipPath" -ForegroundColor Green
+    if (Test-Path $setupExePath) {
+        Write-Host "Instalador .exe listo en: $setupExePath" -ForegroundColor Green
+    }
     Get-Content $sumsPath
 } finally {
     Pop-Location

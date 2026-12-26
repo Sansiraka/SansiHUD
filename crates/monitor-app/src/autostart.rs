@@ -1,6 +1,8 @@
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
 use windows::Win32::System::Registry::{
@@ -15,6 +17,15 @@ const LEGACY_TASK_NAME: &str = "PulseHUD_Autostart";
 const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const RUN_VALUE_NAME: &str = "SansiHUD";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const STATUS_CACHE_TTL: Duration = Duration::from_secs(30);
+
+static MODE_CACHE: Mutex<Option<(AutostartMode, Instant)>> = Mutex::new(None);
+
+fn store_cached_mode(mode: AutostartMode) {
+    if let Ok(mut guard) = MODE_CACHE.lock() {
+        *guard = Some((mode, Instant::now()));
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutostartMode {
@@ -232,7 +243,21 @@ fn delete_scheduled_task(task_name: &str) -> Result<(), String> {
 }
 
 /// Devuelve el modo actual de arranque automático al iniciar sesión en Windows.
+/// Cachea el resultado 30 s para no lanzar `schtasks.exe` en cada consulta de UI o bandeja.
 pub fn current_mode() -> AutostartMode {
+    if let Ok(guard) = MODE_CACHE.lock() {
+        if let Some((mode, at)) = *guard {
+            if at.elapsed() < STATUS_CACHE_TTL {
+                return mode;
+            }
+        }
+    }
+    let mode = query_mode_uncached();
+    store_cached_mode(mode);
+    mode
+}
+
+fn query_mode_uncached() -> AutostartMode {
     if has_scheduled_task(TASK_NAME) {
         AutostartMode::ElevatedTask
     } else if read_registry_run().is_some() {
@@ -259,18 +284,21 @@ pub fn set_enabled(enable: bool) -> Result<AutostartMode, String> {
             if create_elevated_task(&exe).is_ok() {
                 let _ = delete_registry_run_value(RUN_VALUE_NAME);
                 let _ = delete_scheduled_task(LEGACY_TASK_NAME);
+                store_cached_mode(AutostartMode::ElevatedTask);
                 return Ok(AutostartMode::ElevatedTask);
             }
         }
 
         let cmd_line = format!("\"{}\"", exe.display());
         write_registry_run(&cmd_line)?;
+        store_cached_mode(AutostartMode::UserRegistry);
         Ok(AutostartMode::UserRegistry)
     } else {
         let _ = delete_registry_run_value(RUN_VALUE_NAME);
         let _ = delete_registry_run_value("PulseHUD");
         delete_scheduled_task(TASK_NAME)?;
         let _ = delete_scheduled_task(LEGACY_TASK_NAME);
+        store_cached_mode(AutostartMode::Disabled);
         Ok(AutostartMode::Disabled)
     }
 }
@@ -291,5 +319,6 @@ pub fn sync_on_startup() {
     let exe_str = exe.to_string_lossy();
     if normalized_reg.eq_ignore_ascii_case(&exe_str) && create_elevated_task(&exe).is_ok() {
         let _ = delete_registry_run_value(RUN_VALUE_NAME);
+        store_cached_mode(AutostartMode::ElevatedTask);
     }
 }

@@ -14,6 +14,7 @@
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">S</span>
           <strong>SansiHUD</strong>
+          <span id="app-version" class="brand-version" aria-label="Versión"></span>
         </div>
 
         <span id="conn-badge" class="pill warn" aria-live="polite">Conectando…</span>
@@ -406,8 +407,20 @@
         <select id="capture-mode">
           <option value="auto_etw_first">Automático (ETW + Overlay seguro)</option>
           <option value="etw_only">Solo ETW (Compatible con Anti-Cheat)</option>
-          <option value="dx11_hook_ipc">DX11 Hook IPC (Pantalla completa exclusiva)</option>
+          <option value="dx11_hook_ipc">DX11 Hook IPC (Pantalla completa exclusiva x64)</option>
         </select>
+      </div>
+
+      <div class="field-group">
+        <span class="field-label">Atajos globales (F1–F12, A–Z, Insert, Home, End, PageUp/Down, Space)</span>
+        <div class="field-row-2">
+          <input id="hk-toggle" type="text" placeholder="F9" aria-label="Atajo para mostrar u ocultar overlay" />
+          <input id="hk-cycle" type="text" placeholder="F10" aria-label="Atajo para cambiar escena" />
+        </div>
+        <div class="proc-toolbar">
+          <button id="btn-save-hotkeys" type="button" class="btn btn-sm">Guardar atajos</button>
+          <span id="hk-feedback" class="attach-msg" aria-live="polite"></span>
+        </div>
       </div>
 
       <div class="field-group">
@@ -426,8 +439,11 @@
       </div>
 
       <details class="adv-details">
-        <summary>Adjuntar DX11 Hook manualmente (procesos en ejecución)</summary>
+        <summary>Adjuntar DX11 Hook manualmente (solo juegos x64 sin Anti-Cheat)</summary>
         <div class="details-body">
+          <p class="system-subhint">
+            Nota: el hook opcional DX11 no soporta juegos de 32 bits (x86) ni DX12/Vulkan/OpenGL en Fullscreen Exclusivo.
+          </p>
           <div class="proc-toolbar">
             <button id="btn-refresh-procs" type="button" class="btn btn-sm">Actualizar lista</button>
             <span id="attach-feedback" class="attach-msg"></span>
@@ -443,6 +459,25 @@
           <div class="segmented-2">
             <button id="btn-copy-json" type="button" class="btn btn-sm">Copiar JSON</button>
             <button id="btn-apply-json" type="button" class="btn btn-sm btn-primary">Aplicar JSON</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="adv-details">
+        <summary>Acerca de y Licencias</summary>
+        <div class="details-body">
+          <p class="system-subhint">
+            <strong id="about-version">SansiHUD</strong> · Monitor de rendimiento de bajo consumo para Windows.
+          </p>
+          <p class="system-subhint">
+            Código de SansiHUD bajo licencia <strong>MIT</strong> (dependencias Rust permisivas en <code>Cargo.lock</code>).
+            Los módulos en <code>modules\</code> (<code>IntelMSR.bin</code>, <code>AMDFamily17.bin</code>) pertenecen a
+            <strong>PawnIO.Modules</strong> bajo <strong>LGPL-2.1-or-later</strong> (<code>modules\COPYING</code>).
+            El driver opcional PawnIO no se empaqueta con SansiHUD y usa su propia licencia externa.
+          </p>
+          <div class="dialog-links">
+            <a href="https://github.com/Sansiraka/SansiHUD" target="_blank" rel="noopener noreferrer" class="btn btn-sm">Repositorio GitHub</a>
+            <a href="https://github.com/Sansiraka/SansiHUD/releases" target="_blank" rel="noopener noreferrer" class="btn btn-sm">Buscar actualizaciones</a>
           </div>
         </div>
       </details>
