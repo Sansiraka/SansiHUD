@@ -19,7 +19,7 @@ Diseña tu HUD en vivo desde el navegador, úsalo en tus juegos sin inyectar DLL
 </p>
 
 <p align="center">
-  <sub><em>Capturas obtenidas en modo de demostración (<code>--simulate</code>) con la versión v1.0.0.</em></sub>
+  <sub><em>Capturas obtenidas en modo de demostración (<code>--simulate</code>) con la versión v1.0.1.</em></sub>
 </p>
 
 ---
@@ -52,8 +52,8 @@ Ve a [**Releases**](https://github.com/Sansiraka/SansiHUD/releases/latest) y eli
 
 | Archivo | Tamaño aprox. | Recomendado para |
 | :--- | :---: | :--- |
-| **`SansiHUD-Setup-v1.0.0.exe`** | ~2.9 MB | **La mayoría de usuarios.** Asistente gráfico con opción de inicio automático con Windows y soporte opcional para temperatura de CPU (PawnIO). |
-| **`SansiHUD-v1.0.0-Windows-x64.zip`** | ~1.4 MB | **Uso portátil** o instalación en 1 clic (`Instalar_SansiHUD.bat`) sin asistente gráfico. |
+| **`SansiHUD-Setup-v1.0.1.exe`** | ~2.9 MB | **La mayoría de usuarios.** Asistente gráfico con opción de inicio automático con Windows y soporte opcional para temperatura de CPU (PawnIO). |
+| **`SansiHUD-v1.0.1-Windows-x64.zip`** | ~1.4 MB | **Uso portátil** o instalación en 1 clic (`Instalar_SansiHUD.bat`) sin asistente gráfico. |
 | **`SHA256SUMS.txt`** | < 1 KB | Verificar la integridad de las descargas con suma SHA-256. |
 
 > [!TIP]
@@ -95,6 +95,10 @@ Cambiar de estilo toma un segundo. Todas las escenas se pueden duplicar, editar,
 **eSports (con ping, pérdida y velocidad de red):**
 
 ![Escena eSports con métricas de red](docs/images/obs-esports.png)
+
+**Esports Minimalista (vista `/obs` transparente):**
+
+![Esports Minimalista](docs/images/obs-esports-minimal.png)
 
 **Barra Superior Compacta:**
 

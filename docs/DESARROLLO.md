@@ -84,8 +84,8 @@ Los tests cubren: validación Anti-Cheat y formateo de argumentos (`monitor-app`
 
 ```powershell
 # Compila en release, ejecuta tests, verifica dependencias Win32 y genera:
-# - dist\SansiHUD-Setup-v1.0.0.exe (instalador Inno Setup 6)
-# - dist\SansiHUD-v1.0.0-Windows-x64.zip (paquete portátil)
+# - dist\SansiHUD-Setup-v1.0.1.exe (instalador Inno Setup 6)
+# - dist\SansiHUD-v1.0.1-Windows-x64.zip (paquete portátil)
 # - dist\SHA256SUMS.txt
 .\scripts\package.ps1
 ```

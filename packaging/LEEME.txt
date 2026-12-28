@@ -1,9 +1,9 @@
 ===============================================================
-SansiHUD v1.0.0 - Monitor de Rendimiento para Windows (x64)
+SansiHUD v1.0.1 - Monitor de Rendimiento para Windows (x64)
 ===============================================================
 
 1. INSTALACION
-   - Recomendada (asistente grafico): ejecuta "SansiHUD-Setup-v1.0.0.exe".
+   - Recomendada (asistente grafico): ejecuta "SansiHUD-Setup-v1.0.1.exe".
      Permite elegir inicio automatico con Windows, instalacion opcional del
      driver firmado PawnIO y mantiene el Hook DX11 opcional (sansihud_hook.dll)
      desmarcado por defecto para reducir falsos positivos de antivirus.
