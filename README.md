@@ -35,7 +35,7 @@ A diferencia de otros monitores pesados o llenos de menús confusos, SansiHUD se
 ## ✨ ¿Qué hace especial a SansiHUD?
 
 - **🪶 Ultraligero y sin lag:** aplicación nativa de apenas ~2.8 MB (`sansihud.exe`) con renderizado directo en pantalla para mantener el consumo de CPU, RAM y GPU al mínimo.
-- **🛡️ Pensado para juegos con Anti-Cheat:** por defecto **no inyecta ninguna DLL** en tus juegos. Captura los FPS mediante los eventos nativos de Windows (ETW) y dibuja en una ventana transparente que deja pasar todos los clics.
+- **🛡️ Pensado para juegos con Anti-Cheat:** por defecto **no inyecta ninguna DLL** en tus juegos. Captura los FPS mediante los eventos nativos de Windows (ETW) y dibuja en una ventana transparente que deja pasar todos los clics. Detecta automáticamente si el juego está en *Ventana sin bordes* o *Pantalla completa exclusiva* y su API gráfica, e incluye un modo adaptativo opcional (*opt-in*) para juegos DX11 x64 sin Anti-Cheat.
 - **🎮 Solo aparece cuando juegas:** se oculta automáticamente en el escritorio y se muestra al abrir un juego. Incluye un selector de aplicaciones activas (`Nombre (proceso.exe)`) para **excluir con un clic cualquier programa** donde no quieras ver el overlay (o marcar juegos extra).
 - **🎨 Editor visual en vivo:** abre `http://127.0.0.1:4848` desde la bandeja del sistema para arrastrar widgets, cambiar colores, fuentes, opacidad, tamaños, barras y alertas de temperatura o FPS **al instante** sobre un lienzo proporcional a tu monitor.
 - **🖥️ Listo para multimonitor:** detecta automáticamente el monitor donde corre el juego activo, o te deja fijar el principal u otra pantalla.
@@ -52,8 +52,8 @@ Ve a [**Releases**](https://github.com/Sansiraka/SansiHUD/releases/latest) y eli
 
 | Archivo | Tamaño aprox. | Recomendado para |
 | :--- | :---: | :--- |
-| **`SansiHUD-Setup-v1.1.0.exe`** | ~2.9 MB | **La mayoría de usuarios.** Asistente gráfico con opción de inicio automático con Windows y soporte opcional para temperatura de CPU (PawnIO). |
-| **`SansiHUD-v1.1.0-Windows-x64.zip`** | ~1.4 MB | **Uso portátil** o instalación en 1 clic (`Instalar_SansiHUD.bat`) sin asistente gráfico. |
+| **`SansiHUD-Setup-v1.2.0.exe`** | ~2.9 MB | **La mayoría de usuarios.** Asistente gráfico con opción de inicio automático con Windows y soporte opcional para temperatura de CPU (PawnIO). |
+| **`SansiHUD-v1.2.0-Windows-x64.zip`** | ~1.4 MB | **Uso portátil** o instalación en 1 clic (`Instalar_SansiHUD.bat`) sin asistente gráfico. |
 | **`SHA256SUMS.txt`** | < 1 KB | Verificar la integridad de las descargas con suma SHA-256. |
 
 > [!TIP]

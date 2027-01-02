@@ -8,7 +8,7 @@ pub mod simulator;
 
 use etw::EtwNetworkTracker;
 use frame_stats::FrameStatsAccumulator;
-use monitor_core::{CaptureMode, CaptureStatus, TelemetrySnapshot};
+use monitor_core::{CaptureMode, CaptureStatus, DisplayMode, GraphicsApi, TelemetrySnapshot};
 use network::NetworkMonitor;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -42,6 +42,10 @@ pub struct TelemetryCollector {
     custom_games: Vec<String>,
     excluded_apps: Vec<String>,
     target_monitor: String,
+    gfx_cache_pid: u32,
+    gfx_cache_info: sensors::ProcessGraphicsInfo,
+    gfx_cache_last_probe_ms: u64,
+    gfx_cache_attempts: u8,
     stop_flag: Arc<AtomicBool>,
 }
 
@@ -93,6 +97,10 @@ impl TelemetryCollector {
             custom_games: Vec::new(),
             excluded_apps: Vec::new(),
             target_monitor: "auto".to_string(),
+            gfx_cache_pid: 0,
+            gfx_cache_info: sensors::ProcessGraphicsInfo::default(),
+            gfx_cache_last_probe_ms: 0,
+            gfx_cache_attempts: 0,
             stop_flag,
         }
     }
@@ -136,7 +144,12 @@ impl TelemetryCollector {
             false
         };
 
-        let (frame_metrics, status) = if hook_active
+        let is_fullscreen_monitor = fg.is_fullscreen_monitor;
+        let fg_pid = fg.pid;
+        let hook_foreground_active =
+            hook_active && (fg_pid == 0 || fg_pid == self.hook_reader.last_pid());
+
+        let (frame_metrics, status) = if hook_foreground_active
             && (self.capture_mode == CaptureMode::Dx11HookIpc
                 || matches!(
                     self.etw_status.lock().ok().map(|s| *s),
@@ -163,17 +176,14 @@ impl TelemetryCollector {
             hw.monitor_height,
         );
 
-        let is_fullscreen_monitor = fg.is_fullscreen_monitor;
-        let fg_pid = fg.pid;
-
-        let active_process = if hook_active {
+        let active_process = if hook_foreground_active {
             self.hook_reader
                 .last_process_name()
                 .unwrap_or(fg.name)
         } else {
             fg.name
         };
-        let active_pid = if hook_active {
+        let active_pid = if hook_foreground_active {
             self.hook_reader.last_pid()
         } else {
             fg_pid
@@ -183,11 +193,44 @@ impl TelemetryCollector {
             !is_excluded && monitor_core::matches_exe_list(&self.custom_games, &active_process);
         let in_game = active_pid != 0
             && !is_excluded
-            && (hook_active
+            && (hook_foreground_active
                 || in_custom
                 || (!sensors::is_non_game_process(&active_process)
                     && (is_fullscreen_monitor || frame_metrics.fps >= 2.0)));
         self.in_game_flag.store(in_game, Ordering::Relaxed);
+
+        let display_mode = if !in_game {
+            DisplayMode::Desktop
+        } else if fg.is_exclusive_fullscreen {
+            DisplayMode::ExclusiveFullscreen
+        } else if is_fullscreen_monitor {
+            DisplayMode::Borderless
+        } else {
+            DisplayMode::Windowed
+        };
+
+        let gfx_info = if in_game && active_pid > 0 {
+            let need_probe = active_pid != self.gfx_cache_pid
+                || (self.gfx_cache_info.api == GraphicsApi::Unknown
+                    && self.gfx_cache_attempts < 5
+                    && now_ms.saturating_sub(self.gfx_cache_last_probe_ms) >= 2_000);
+            if need_probe {
+                if active_pid != self.gfx_cache_pid {
+                    self.gfx_cache_pid = active_pid;
+                    self.gfx_cache_attempts = 0;
+                }
+                self.gfx_cache_info = sensors::inspect_process_graphics(active_pid, &active_process);
+                self.gfx_cache_last_probe_ms = now_ms;
+                self.gfx_cache_attempts = self.gfx_cache_attempts.saturating_add(1);
+            }
+            self.gfx_cache_info
+        } else {
+            self.gfx_cache_pid = 0;
+            self.gfx_cache_info = sensors::ProcessGraphicsInfo::default();
+            self.gfx_cache_attempts = 0;
+            self.gfx_cache_last_probe_ms = 0;
+            sensors::ProcessGraphicsInfo::default()
+        };
 
         let net = self
             .net_monitor
@@ -233,6 +276,10 @@ impl TelemetryCollector {
             net_upload_mbps: net.upload_mbps,
             net_target: net.target,
             net_target_is_game: net.target_is_game,
+            display_mode,
+            graphics_api: gfx_info.api,
+            hook_active: hook_foreground_active,
+            target_is_wow64: gfx_info.is_wow64,
         }
     }
 }

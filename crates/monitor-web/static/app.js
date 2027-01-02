@@ -422,6 +422,21 @@
 
     if (elCaptureMode) elCaptureMode.value = appConfig.capture_mode || "auto_etw_first";
     if (elCustomGames) elCustomGames.value = (appConfig.custom_games || []).join(", ");
+    syncAutoHookControls();
+  }
+
+  function syncAutoHookControls() {
+    if (!appConfig) return;
+    const mode = appConfig.auto_hook_mode || "off";
+    document.querySelectorAll('input[name="auto_hook_mode"]').forEach((radio) => {
+      radio.checked = radio.value === mode;
+    });
+    const wrap = $("auto-hook-games-wrap");
+    if (wrap) wrap.hidden = mode !== "whitelist_only";
+    const gamesInput = $("auto-hook-games-input");
+    if (gamesInput && document.activeElement !== gamesInput) {
+      gamesInput.value = (appConfig.auto_hook_games || []).join(", ");
+    }
   }
 
   function syncTargetMonitorOptions() {
@@ -679,7 +694,27 @@
     }
 
     if (telemetry.in_game && telemetry.active_process) {
-      elGameBadge.textContent = `Juego: ${telemetry.active_process}`;
+      const modeNames = {
+        exclusive_fullscreen: "Pantalla compl. excl.",
+        borderless: "Sin bordes",
+        windowed: "Ventana",
+      };
+      const apiNames = {
+        dx9: "DX9",
+        dx11: "DX11",
+        dx12: "DX12",
+        vulkan: "Vulkan",
+        open_gl: "OpenGL",
+      };
+      const modeLabel = modeNames[telemetry.display_mode] || "";
+      const apiLabel = apiNames[telemetry.graphics_api] || "";
+      const details = [];
+      if (apiLabel) details.push(apiLabel);
+      if (telemetry.hook_active) details.push("Hook");
+      const suffix = modeLabel
+        ? ` · ${modeLabel}${details.length ? ` (${details.join(" · ")})` : ""}`
+        : (details.length ? ` · ${details.join(" · ")}` : "");
+      elGameBadge.textContent = `Juego: ${telemetry.active_process}${suffix}`;
       elGameBadge.className = "pill ok";
     } else {
       elGameBadge.textContent = telemetry.active_process ? `Escritorio (${telemetry.active_process})` : "Sin juego";
@@ -1249,6 +1284,30 @@
     sendWs({ type: "update_config", config: appConfig });
   });
 
+  function sendAutoHookConfig() {
+    if (!appConfig) return;
+    const checked = document.querySelector('input[name="auto_hook_mode"]:checked');
+    const mode = checked ? checked.value : (appConfig.auto_hook_mode || "off");
+    const rawGames = $("auto-hook-games-input")?.value || "";
+    const games = rawGames
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    appConfig.auto_hook_mode = mode;
+    appConfig.auto_hook_games = games;
+    syncAutoHookControls();
+    sendWs({ type: "set_auto_hook", mode, games });
+    announce("Configuración de adaptación automática actualizada");
+  }
+
+  document.querySelectorAll('input[name="auto_hook_mode"]').forEach((radio) => {
+    radio.addEventListener("change", sendAutoHookConfig);
+  });
+  const elAutoHookGamesInput = $("auto-hook-games-input");
+  if (elAutoHookGamesInput) {
+    elAutoHookGamesInput.addEventListener("change", sendAutoHookConfig);
+  }
+
   if (!("commandForElement" in HTMLButtonElement.prototype)) {
     $("btn-open-advanced").addEventListener("click", () => advDialog.showModal());
     const btnCloseAdv = $("btn-close-advanced");
@@ -1637,6 +1696,21 @@
       } else if (hkFb.textContent === "Aplicando atajos…") {
         hkFb.textContent = "Atajos registrados correctamente.";
       }
+    }
+
+    const adaptiveHintEl = $("adaptive-hint");
+    if (adaptiveHintEl) {
+      if (systemStatus.adaptive_hint) {
+        adaptiveHintEl.textContent = systemStatus.adaptive_hint;
+        adaptiveHintEl.hidden = false;
+      } else {
+        adaptiveHintEl.hidden = true;
+      }
+    }
+
+    const dllMissingEl = $("hook-dll-missing-hint");
+    if (dllMissingEl) {
+      dllMissingEl.hidden = Boolean(systemStatus.hook_dll_available);
     }
   }
 

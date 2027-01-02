@@ -57,7 +57,10 @@ impl SharedFramePublisher {
         }
         let header_size = std::mem::size_of::<SharedFrameHeader>();
         let expected_bytes = (scene.width as usize) * (scene.height as usize) * 4;
-        if bgra_pixels.len() < expected_bytes || header_size + expected_bytes > SHARED_FRAME_TOTAL_BYTES {
+        if visible
+            && (bgra_pixels.len() < expected_bytes
+                || header_size + expected_bytes > SHARED_FRAME_TOTAL_BYTES)
+        {
             return;
         }
 
@@ -100,5 +103,25 @@ impl Drop for SharedFramePublisher {
             let _ = UnmapViewOfFile(self.view);
             let _ = CloseHandle(self.handle);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn publish_hidden_frame_clears_visible_flag_with_empty_pixels() {
+        let Some(mut publisher) = SharedFramePublisher::try_new() else {
+            return;
+        };
+        let scene = SceneProfile::default();
+        publisher.publish(&scene, false, &[]);
+
+        let hdr = unsafe {
+            std::ptr::read_volatile(publisher.view.Value as *const SharedFrameHeader)
+        };
+        assert_eq!(hdr.magic, SHARED_FRAME_MAGIC);
+        assert_eq!(hdr.visible, 0);
     }
 }

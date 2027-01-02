@@ -1,5 +1,5 @@
 use crate::pawnio::PawnIoCpuReader;
-use monitor_core::{MonitorInfoSnapshot, PawnIoStatus, SensorSources};
+use monitor_core::{GraphicsApi, MonitorInfoSnapshot, PawnIoStatus, SensorSources};
 use std::ffi::{c_void, CString};
 use std::path::Path;
 use std::ptr::null_mut;
@@ -29,10 +29,15 @@ use windows::Win32::System::Power::{CallNtPowerInformation, ProcessorInformation
 use windows::Win32::System::SystemInformation::{
     GetSystemInfo, GlobalMemoryStatusEx, MEMORYSTATUSEX, SYSTEM_INFO,
 };
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Module32FirstW, Module32NextW, MODULEENTRY32W, TH32CS_SNAPMODULE,
+    TH32CS_SNAPMODULE32,
+};
 use windows::Win32::System::Threading::{
-    GetSystemTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
+    GetSystemTimes, IsWow64Process, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
     PROCESS_QUERY_LIMITED_INFORMATION,
 };
+use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_RUNNING_D3D_FULL_SCREEN};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetDesktopWindow, GetForegroundWindow, GetShellWindow, GetSystemMetrics, GetWindowRect,
     GetWindowThreadProcessId, IsIconic, SM_CXSCREEN, SM_CYSCREEN,
@@ -329,10 +334,119 @@ pub struct ForegroundWindowInfo {
     pub pid: u32,
     pub name: String,
     pub is_fullscreen_monitor: bool,
+    pub is_exclusive_fullscreen: bool,
     pub monitor_left: i32,
     pub monitor_top: i32,
     pub monitor_width: u32,
     pub monitor_height: u32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ProcessGraphicsInfo {
+    pub api: GraphicsApi,
+    pub is_wow64: bool,
+}
+
+pub fn classify_graphics_api(modules: &[&str]) -> GraphicsApi {
+    let mut has_d3d12_core = false;
+    let mut has_vulkan = false;
+    let mut has_d3d12 = false;
+    let mut has_d3d11 = false;
+    let mut has_d3d9 = false;
+    let mut has_opengl = false;
+
+    for raw in modules {
+        let lower = raw.to_ascii_lowercase();
+        match lower.as_str() {
+            "d3d12core.dll" => has_d3d12_core = true,
+            "vulkan-1.dll" => has_vulkan = true,
+            "d3d12.dll" => has_d3d12 = true,
+            "d3d11.dll" => has_d3d11 = true,
+            "d3d9.dll" => has_d3d9 = true,
+            "opengl32.dll" => has_opengl = true,
+            _ => {}
+        }
+    }
+
+    if has_d3d12_core {
+        GraphicsApi::Dx12
+    } else if has_vulkan {
+        GraphicsApi::Vulkan
+    } else if has_d3d12 {
+        GraphicsApi::Dx12
+    } else if has_d3d11 {
+        GraphicsApi::Dx11
+    } else if has_d3d9 {
+        GraphicsApi::Dx9
+    } else if has_opengl {
+        GraphicsApi::OpenGl
+    } else {
+        GraphicsApi::Unknown
+    }
+}
+
+/// Inspecciona la arquitectura (WoW64 32-bit vs x64) y la API gráfica cargada por un proceso.
+/// Se omite automáticamente en procesos protegidos por Anti-Cheat conocidos.
+pub fn inspect_process_graphics(pid: u32, exe_name: &str) -> ProcessGraphicsInfo {
+    if pid <= 4 || monitor_core::anticheat_block_reason(exe_name).is_some() {
+        return ProcessGraphicsInfo::default();
+    }
+
+    let mut info = ProcessGraphicsInfo::default();
+    if let Ok(proc_handle) = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
+        let mut is_wow64 = BOOL(0);
+        if unsafe { IsWow64Process(proc_handle, &mut is_wow64) }.is_ok() {
+            info.is_wow64 = is_wow64.as_bool();
+        }
+        unsafe {
+            let _ = CloseHandle(proc_handle);
+        }
+    }
+
+    let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid) };
+    let Ok(snap) = snap else {
+        return info;
+    };
+    if snap == windows::Win32::Foundation::INVALID_HANDLE_VALUE {
+        return info;
+    }
+
+    let mut entry = MODULEENTRY32W {
+        dwSize: std::mem::size_of::<MODULEENTRY32W>() as u32,
+        ..Default::default()
+    };
+    let mut mod_names: Vec<String> = Vec::new();
+    if unsafe { Module32FirstW(snap, &mut entry) }.is_ok() {
+        loop {
+            let end = entry
+                .szModule
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(entry.szModule.len());
+            let name = String::from_utf16_lossy(&entry.szModule[..end]).to_ascii_lowercase();
+            if matches!(
+                name.as_str(),
+                "d3d12core.dll"
+                    | "vulkan-1.dll"
+                    | "d3d12.dll"
+                    | "d3d11.dll"
+                    | "d3d9.dll"
+                    | "opengl32.dll"
+            ) {
+                mod_names.push(name);
+            }
+            if unsafe { Module32NextW(snap, &mut entry) }.is_err() {
+                break;
+            }
+        }
+    }
+    unsafe {
+        let _ = CloseHandle(snap);
+    }
+
+    let refs: Vec<&str> = mod_names.iter().map(String::as_str).collect();
+    info.api = classify_graphics_api(&refs);
+    info
 }
 
 unsafe extern "system" fn enum_monitor_cb(
@@ -457,6 +571,9 @@ pub fn detect_foreground_app() -> ForegroundWindowInfo {
                     && win_rect.bottom >= mi.rcMonitor.bottom - 2;
             }
         }
+        let quns_fse =
+            SHQueryUserNotificationState().ok() == Some(QUNS_RUNNING_D3D_FULL_SCREEN);
+        info.is_exclusive_fullscreen = quns_fse && info.is_fullscreen_monitor;
     }
 
     info
@@ -1480,5 +1597,24 @@ mod tests {
             assert_eq!(parse_hwinfo_shm_cpu_temp(buf.as_ptr(), buf.len()), None);
             assert_eq!(parse_hwinfo_shm_cpu_temp(buf.as_ptr(), 4), None);
         }
+    }
+
+    #[test]
+    fn classifies_graphics_api_from_module_names() {
+        assert_eq!(classify_graphics_api(&[]), GraphicsApi::Unknown);
+        assert_eq!(
+            classify_graphics_api(&["d3d11.dll", "d3d12.dll", "D3D12Core.dll"]),
+            GraphicsApi::Dx12
+        );
+        assert_eq!(
+            classify_graphics_api(&["d3d11.dll", "vulkan-1.dll"]),
+            GraphicsApi::Vulkan
+        );
+        assert_eq!(
+            classify_graphics_api(&["d3d11.dll", "dxgi.dll"]),
+            GraphicsApi::Dx11
+        );
+        assert_eq!(classify_graphics_api(&["D3D9.DLL"]), GraphicsApi::Dx9);
+        assert_eq!(classify_graphics_api(&["opengl32.dll"]), GraphicsApi::OpenGl);
     }
 }

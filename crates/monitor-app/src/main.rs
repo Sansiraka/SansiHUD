@@ -6,7 +6,7 @@ mod elevation;
 mod logging;
 mod tray;
 
-use monitor_core::{AppConfig, TelemetrySnapshot};
+use monitor_core::{AppConfig, AutoHookMode, CaptureMode, DisplayMode, GraphicsApi, TelemetrySnapshot};
 use monitor_overlay::window::HotkeyEvent;
 use monitor_overlay::{OverlayCommand, OverlayHandle};
 use monitor_telemetry::{TelemetryCollector, TelemetryConfig};
@@ -14,6 +14,7 @@ use monitor_web::{
     serve_web_server, BackendActions, HookAttachResult, ProcessCandidate, SystemStatus,
     WebAppState,
 };
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
@@ -99,12 +100,17 @@ fn default_config_path() -> PathBuf {
     }
 }
 
-fn current_system_status(hotkey_warning: Option<String>) -> SystemStatus {
+fn current_system_status(
+    hotkey_warning: Option<String>,
+    adaptive_hint: Option<String>,
+) -> SystemStatus {
     SystemStatus {
         is_elevated: elevation::is_elevated(),
         autostart_enabled: autostart::is_enabled(),
         autostart_mode: autostart::current_mode().as_str().to_string(),
         hotkey_warning,
+        hook_dll_available: attach::is_hook_dll_available(),
+        adaptive_hint,
     }
 }
 
@@ -113,11 +119,16 @@ struct AppActions {
     redraw_notify: Arc<Notify>,
     relaunch_requested: Arc<AtomicBool>,
     hotkey_warning: Arc<RwLock<Option<String>>>,
+    adaptive_hint: Arc<RwLock<Option<String>>>,
 }
 
 impl AppActions {
     fn read_hotkey_warning(&self) -> Option<String> {
         self.hotkey_warning.read().ok().and_then(|g| g.clone())
+    }
+
+    fn read_adaptive_hint(&self) -> Option<String> {
+        self.adaptive_hint.read().ok().and_then(|g| g.clone())
     }
 }
 
@@ -141,12 +152,15 @@ impl BackendActions for AppActions {
     }
 
     fn system_status(&self) -> SystemStatus {
-        current_system_status(self.read_hotkey_warning())
+        current_system_status(self.read_hotkey_warning(), self.read_adaptive_hint())
     }
 
     fn set_autostart(&self, enabled: bool) -> Result<SystemStatus, String> {
         autostart::set_enabled(enabled)?;
-        Ok(current_system_status(self.read_hotkey_warning()))
+        Ok(current_system_status(
+            self.read_hotkey_warning(),
+            self.read_adaptive_hint(),
+        ))
     }
 
     fn request_relaunch_admin(&self) {
@@ -242,6 +256,7 @@ fn main() {
     let redraw_notify = Arc::new(Notify::new());
     let relaunch_requested = Arc::new(AtomicBool::new(false));
     let hotkey_warning: Arc<RwLock<Option<String>>> = Arc::new(RwLock::new(None));
+    let adaptive_hint: Arc<RwLock<Option<String>>> = Arc::new(RwLock::new(None));
     let (ws_tx, _) = broadcast::channel::<String>(32);
 
     let actions = Arc::new(AppActions {
@@ -249,6 +264,7 @@ fn main() {
         redraw_notify: Arc::clone(&redraw_notify),
         relaunch_requested: Arc::clone(&relaunch_requested),
         hotkey_warning: Arc::clone(&hotkey_warning),
+        adaptive_hint: Arc::clone(&adaptive_hint),
     });
 
     let web_state = Arc::new(WebAppState {
@@ -331,6 +347,12 @@ fn main() {
     let mut active_toggle_hk = config.toggle_hotkey.clone();
     let mut active_cycle_hk = config.cycle_scene_hotkey.clone();
     let mut last_hk_warning: Option<String> = None;
+    let mut fse_pid: u32 = 0;
+    let mut fse_since: Option<Instant> = None;
+    let mut attempted_hook_pids: HashSet<u32> = HashSet::new();
+    let mut last_adaptive_hint: Option<String> = None;
+    let mut last_auto_hook_msg: Option<(u32, String)> = None;
+    let hook_dll_avail = attach::is_hook_dll_available();
 
     while running.load(Ordering::Relaxed) {
         if let Some(ov) = &overlay {
@@ -343,7 +365,10 @@ fn main() {
                 if let Ok(mut hw) = hotkey_warning.write() {
                     *hw = cur_warn.clone();
                 }
-                web_state.broadcast_system_status(&current_system_status(cur_warn));
+                web_state.broadcast_system_status(&current_system_status(
+                    cur_warn,
+                    last_adaptive_hint.clone(),
+                ));
             }
         }
         if let Some(tr) = &tray {
@@ -365,6 +390,7 @@ fn main() {
                                 info!("Inicio automático con Windows: {:?}", mode);
                                 web_state.broadcast_system_status(&current_system_status(
                                     last_hk_warning.clone(),
+                                    last_adaptive_hint.clone(),
                                 ));
                             }
                             Err(e) => {
@@ -452,6 +478,80 @@ fn main() {
                 &cfg_now.excluded_apps,
                 &latest_snap.active_process,
             );
+
+            // Seguimiento de Pantalla Completa Exclusiva (FSE) real y auto-hook DX11 opt-in seguro.
+            if latest_snap.in_game
+                && latest_snap.display_mode == DisplayMode::ExclusiveFullscreen
+                && latest_snap.active_pid > 0
+            {
+                if fse_pid != latest_snap.active_pid {
+                    fse_pid = latest_snap.active_pid;
+                    fse_since = Some(Instant::now());
+                }
+            } else {
+                fse_pid = 0;
+                fse_since = None;
+            }
+
+            let pid = latest_snap.active_pid;
+            let allowed_by_mode = match cfg_now.auto_hook_mode {
+                AutoHookMode::Off => false,
+                AutoHookMode::SafeDx11Fse => true,
+                AutoHookMode::WhitelistOnly => monitor_core::matches_exe_list(
+                    &cfg_now.auto_hook_games,
+                    &latest_snap.active_process,
+                ),
+            };
+            let should_auto_hook = !cli.simulate
+                && allowed_by_mode
+                && cfg_now.capture_mode != CaptureMode::EtwOnly
+                && latest_snap.in_game
+                && latest_snap.display_mode == DisplayMode::ExclusiveFullscreen
+                && !latest_snap.hook_active
+                && fse_since.is_some_and(|t| t.elapsed() >= Duration::from_millis(1500))
+                && pid > 0
+                && !attempted_hook_pids.contains(&pid)
+                && !is_excluded
+                && monitor_core::anticheat_block_reason(&latest_snap.active_process).is_none()
+                && !latest_snap.target_is_wow64
+                && latest_snap.graphics_api == GraphicsApi::Dx11
+                && hook_dll_avail;
+
+            if should_auto_hook {
+                if attempted_hook_pids.len() > 64 {
+                    attempted_hook_pids.clear();
+                }
+                attempted_hook_pids.insert(pid);
+                info!(
+                    "Auto-hook DX11 en pantalla completa exclusiva: {} (PID {pid})",
+                    latest_snap.active_process
+                );
+                let res = attach::attach_dx11_hook_to_pid(pid);
+                if res.ok {
+                    info!("{}", res.message);
+                } else {
+                    warn!("{}", res.message);
+                }
+                last_auto_hook_msg = Some((pid, res.message));
+            }
+
+            let cur_adaptive_hint = compute_adaptive_hint(
+                &latest_snap,
+                &cfg_now,
+                hook_dll_avail,
+                last_auto_hook_msg.as_ref(),
+            );
+            if cur_adaptive_hint != last_adaptive_hint {
+                last_adaptive_hint = cur_adaptive_hint.clone();
+                if let Ok(mut ah) = adaptive_hint.write() {
+                    *ah = cur_adaptive_hint.clone();
+                }
+                web_state.broadcast_system_status(&current_system_status(
+                    last_hk_warning.clone(),
+                    cur_adaptive_hint,
+                ));
+            }
+
             let effective_visible = cfg_now.overlay_visible
                 && !is_excluded
                 && (!cfg_now.only_in_games || latest_snap.in_game);
@@ -459,6 +559,7 @@ fn main() {
                 scene: cfg_now.active_scene().clone(),
                 telemetry: latest_snap.clone(),
                 visible: effective_visible,
+                ipc_only: latest_snap.hook_active,
             });
         }
     }
@@ -468,6 +569,80 @@ fn main() {
     drop(overlay);
     drop(collector);
     rt.shutdown_timeout(Duration::from_millis(300));
+}
+
+fn compute_adaptive_hint(
+    snap: &TelemetrySnapshot,
+    cfg: &AppConfig,
+    hook_dll_avail: bool,
+    last_auto_hook_msg: Option<&(u32, String)>,
+) -> Option<String> {
+    if !snap.in_game || snap.active_pid == 0 {
+        return None;
+    }
+
+    if snap.hook_active {
+        return Some(format!(
+            "Hook DX11 activo en {} (ventana Win32 pausada para evitar doble dibujo).",
+            snap.active_process
+        ));
+    }
+
+    if snap.display_mode != DisplayMode::ExclusiveFullscreen {
+        return None;
+    }
+
+    if monitor_core::anticheat_block_reason(&snap.active_process).is_some() {
+        return Some(format!(
+            "Pantalla completa exclusiva en {} (protegido por Anti-Cheat). Cambia el juego a Ventana sin bordes.",
+            snap.active_process
+        ));
+    }
+    if snap.target_is_wow64 {
+        return Some(format!(
+            "Pantalla completa exclusiva en {} (32 bits/x86). El hook DX11 solo soporta x64; usa Ventana sin bordes.",
+            snap.active_process
+        ));
+    }
+    if !matches!(snap.graphics_api, GraphicsApi::Dx11 | GraphicsApi::Unknown) {
+        let api_label = match snap.graphics_api {
+            GraphicsApi::Dx12 => "DirectX 12",
+            GraphicsApi::Vulkan => "Vulkan",
+            GraphicsApi::OpenGl => "OpenGL",
+            GraphicsApi::Dx9 => "DirectX 9",
+            _ => "API no DX11",
+        };
+        return Some(format!(
+            "Pantalla completa exclusiva en {} ({api_label}). El hook opcional solo soporta DX11 x64; usa Ventana sin bordes.",
+            snap.active_process
+        ));
+    }
+    if !hook_dll_avail {
+        return Some(
+            "Pantalla completa exclusiva detectada: sansihud_hook.dll no está instalado. Reinstala marcando el componente Hook DX11 o usa Ventana sin bordes."
+                .to_string(),
+        );
+    }
+    if cfg.capture_mode == CaptureMode::EtwOnly || cfg.auto_hook_mode == AutoHookMode::Off {
+        return Some(format!(
+            "Pantalla completa exclusiva en {}: cambia a Ventana sin bordes o activa Auto-hook DX11 en Configuración.",
+            snap.active_process
+        ));
+    }
+    if cfg.auto_hook_mode == AutoHookMode::WhitelistOnly
+        && !monitor_core::matches_exe_list(&cfg.auto_hook_games, &snap.active_process)
+    {
+        return Some(format!(
+            "Pantalla completa exclusiva en {}: no está en tu lista de auto-hook DX11 (o usa Ventana sin bordes).",
+            snap.active_process
+        ));
+    }
+    if let Some((pid, msg)) = last_auto_hook_msg {
+        if *pid == snap.active_pid {
+            return Some(msg.clone());
+        }
+    }
+    None
 }
 
 fn handle_hotkey(ev: HotkeyEvent, web_state: &Arc<WebAppState>, config_path: &PathBuf) {

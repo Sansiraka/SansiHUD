@@ -58,36 +58,8 @@ const SYSTEM_IGNORE: &[&str] = &[
     "conhost.exe",
 ];
 
-const ANTICHEAT_KEYWORDS: &[&str] = &[
-    "vgk",
-    "vgc",
-    "valorant",
-    "riotclient",
-    "easyanticheat",
-    "eac",
-    "battleye",
-    "beservice",
-    "bedaisy",
-    "ricochet",
-    "faceit",
-    "esportal",
-    "gameguard",
-    "nprotect",
-    "xigncode",
-    "anticheat",
-    "fortnite",
-    "r5apex",
-    "cs2",
-    "cod",
-];
-
 fn anticheat_reason(exe_name: &str) -> Option<&'static str> {
-    let lower = exe_name.to_ascii_lowercase();
-    if ANTICHEAT_KEYWORDS.iter().any(|kw| lower.contains(kw)) {
-        Some("Proceso asociado a Anti-Cheat o título protegido. Usa el modo ETW + Overlay transparente.")
-    } else {
-        None
-    }
+    monitor_core::anticheat_block_reason(exe_name)
 }
 
 pub fn enumerate_user_processes() -> Vec<ProcessCandidate> {
@@ -430,6 +402,10 @@ fn prettify_exe_stem(exe_name: &str) -> String {
         }
     }
     stem
+}
+
+pub fn is_hook_dll_available() -> bool {
+    find_hook_dll().is_some()
 }
 
 fn find_hook_dll() -> Option<PathBuf> {

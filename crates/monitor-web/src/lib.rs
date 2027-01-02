@@ -5,7 +5,7 @@ use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Json, Response};
 use axum::routing::{get, post, put};
 use axum::Router;
-use monitor_core::{AppConfig, CaptureMode, SceneProfile, TelemetrySnapshot};
+use monitor_core::{AppConfig, AutoHookMode, CaptureMode, SceneProfile, TelemetrySnapshot};
 use serde::{Deserialize, Serialize};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -25,6 +25,10 @@ pub struct SystemStatus {
     pub autostart_mode: String,
     #[serde(default)]
     pub hotkey_warning: Option<String>,
+    #[serde(default)]
+    pub hook_dll_available: bool,
+    #[serde(default)]
+    pub adaptive_hint: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -77,6 +81,10 @@ enum ClientWsMessage {
     AddExcludedApp { name: String },
     RemoveExcludedApp { name: String },
     SetCaptureMode { mode: CaptureMode },
+    SetAutoHook {
+        mode: AutoHookMode,
+        games: Vec<String>,
+    },
     SetSkipElevationPrompt { skip: bool },
     SetAutostart { enabled: bool },
     SetHotkeys {
@@ -600,6 +608,11 @@ fn apply_ws_command(state: &Arc<WebAppState>, cmd: ClientWsMessage) {
             ClientWsMessage::SetCaptureMode { mode } => {
                 cfg.capture_mode = mode;
             }
+            ClientWsMessage::SetAutoHook { mode, games } => {
+                cfg.auto_hook_mode = mode;
+                cfg.auto_hook_games = games;
+                cfg.sanitize();
+            }
             ClientWsMessage::SetSkipElevationPrompt { skip } => {
                 cfg.skip_elevation_prompt = skip;
             }
@@ -797,6 +810,19 @@ mod tests {
             &state.config.read().unwrap().excluded_apps,
             "warp.exe"
         ));
+
+        apply_ws_command(
+            &state,
+            ClientWsMessage::SetAutoHook {
+                mode: AutoHookMode::WhitelistOnly,
+                games: vec!["valorant.exe".to_string(), "OldDX11Game".to_string()],
+            },
+        );
+        {
+            let cfg = state.config.read().unwrap();
+            assert_eq!(cfg.auto_hook_mode, AutoHookMode::WhitelistOnly);
+            assert_eq!(cfg.auto_hook_games, vec!["OldDX11Game.exe".to_string()]);
+        }
     }
 
     #[tokio::test]

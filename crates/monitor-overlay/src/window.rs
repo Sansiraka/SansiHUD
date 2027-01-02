@@ -35,6 +35,7 @@ pub enum OverlayCommand {
         scene: SceneProfile,
         telemetry: TelemetrySnapshot,
         visible: bool,
+        ipc_only: bool,
     },
     UpdateHotkeys {
         toggle_hotkey: String,
@@ -53,6 +54,7 @@ struct OverlaySharedState {
     scene: SceneProfile,
     telemetry: TelemetrySnapshot,
     visible: bool,
+    ipc_only: bool,
     toggle_hotkey: String,
     cycle_hotkey: String,
     hotkey_warning: Option<String>,
@@ -83,6 +85,7 @@ impl OverlayHandle {
             scene: initial_scene,
             telemetry: TelemetrySnapshot::default(),
             visible: initial_visible,
+            ipc_only: false,
             toggle_hotkey: toggle_hotkey.to_string(),
             cycle_hotkey: cycle_hotkey.to_string(),
             hotkey_warning: None,
@@ -126,11 +129,13 @@ impl OverlayHandle {
                 scene,
                 telemetry,
                 visible,
+                ipc_only,
             } => {
                 if let Ok(mut st) = self.state.lock() {
                     st.scene = scene;
                     st.telemetry = telemetry;
                     st.visible = visible;
+                    st.ipc_only = ipc_only;
                 }
                 unsafe {
                     let _ = PostMessageW(hwnd, WM_APP_REFRESH, WPARAM(0), LPARAM(0));
@@ -327,10 +332,10 @@ unsafe extern "system" fn overlay_wnd_proc(
 }
 
 unsafe fn paint_overlay(hwnd: HWND, data: &mut WindowUserData) {
-    let Ok((scene, telemetry, visible)) = data
+    let Ok((scene, telemetry, visible, ipc_only)) = data
         .state
         .lock()
-        .map(|s| (s.scene.clone(), s.telemetry.clone(), s.visible))
+        .map(|s| (s.scene.clone(), s.telemetry.clone(), s.visible, s.ipc_only))
     else {
         return;
     };
@@ -349,6 +354,11 @@ unsafe fn paint_overlay(hwnd: HWND, data: &mut WindowUserData) {
 
     if let Some(pub_ipc) = &mut data.ipc_pub {
         pub_ipc.publish(&scene, true, data.renderer.pixel_bytes());
+    }
+
+    if ipc_only {
+        let _ = ShowWindow(hwnd, SW_HIDE);
+        return;
     }
 
     let (mon_left, mon_top, screen_w, screen_h) = if telemetry.monitor_width > 0 && telemetry.monitor_height > 0 {
@@ -518,8 +528,9 @@ mod tests {
 
         handle.send(OverlayCommand::UpdateFrame {
             scene: scene.clone(),
-            telemetry: tel,
+            telemetry: tel.clone(),
             visible: true,
+            ipc_only: false,
         });
         std::thread::sleep(std::time::Duration::from_millis(120));
 
@@ -531,6 +542,18 @@ mod tests {
         }
         assert_eq!(rect.right - rect.left, scene.width as i32);
         assert_eq!(rect.bottom - rect.top, scene.height as i32);
+
+        // Cuando el hook DX11 dibuja vía IPC, la ventana Win32 debe ocultarse para evitar doble dibujo.
+        handle.send(OverlayCommand::UpdateFrame {
+            scene,
+            telemetry: tel,
+            visible: true,
+            ipc_only: true,
+        });
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        unsafe {
+            assert!(!IsWindowVisible(hwnd).as_bool(), "overlay HWND should hide in ipc_only mode");
+        }
     }
 
     #[test]

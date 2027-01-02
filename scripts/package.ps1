@@ -64,7 +64,7 @@ try {
 
     Write-Host "[4/5] Ensamblando paquete en dist\SansiHUD..." -ForegroundColor Cyan
     $cargoToml = Get-Content (Join-Path $repoRoot "Cargo.toml") -Raw
-    $appVersion = if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') { $Matches[1] } else { "1.1.0" }
+    $appVersion = if ($cargoToml -match '(?m)^version\s*=\s*"([^"]+)"') { $Matches[1] } else { "1.2.0" }
 
     # Verificar que la sección "Acerca de y Licencias" de la UI y LEEME.txt estén actualizadas a la versión actual
     $indexHtml = Get-Content (Join-Path $repoRoot "crates\monitor-web\static\index.html") -Raw

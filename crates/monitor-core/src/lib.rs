@@ -10,7 +10,10 @@ pub use ipc::{
 };
 pub use presets::{builtin_presets, default_app_config, is_builtin_preset, BUILTIN_PRESET_IDS};
 pub use scene::{
-    matches_exe_list, normalize_exe_name, AppConfig, CaptureMode, MetricKind, SceneProfile,
-    ScreenAnchor, WidgetConfig,
+    anticheat_block_reason, matches_exe_list, normalize_exe_name, AppConfig, AutoHookMode,
+    CaptureMode, MetricKind, SceneProfile, ScreenAnchor, WidgetConfig,
 };
-pub use telemetry::{CaptureStatus, MonitorInfoSnapshot, PawnIoStatus, SensorSources, TelemetrySnapshot};
+pub use telemetry::{
+    CaptureStatus, DisplayMode, GraphicsApi, MonitorInfoSnapshot, PawnIoStatus, SensorSources,
+    TelemetrySnapshot,
+};

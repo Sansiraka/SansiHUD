@@ -1061,6 +1061,39 @@
     font-weight: 700;
   }
 
+  fieldset.exclude-section {
+    margin: 0;
+  }
+
+  fieldset.exclude-section legend {
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 0 4px;
+  }
+
+  .radio-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .radio-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+
+  .radio-row input[type="radio"] {
+    margin-top: 2px;
+    accent-color: var(--accent);
+  }
+
+  .radio-row label {
+    cursor: pointer;
+  }
+
   .excluded-chips {
     display: flex;
     flex-wrap: wrap;

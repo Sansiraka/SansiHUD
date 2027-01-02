@@ -1,4 +1,6 @@
-use crate::scene::{AppConfig, CaptureMode, MetricKind, SceneProfile, ScreenAnchor, WidgetConfig};
+use crate::scene::{
+    AppConfig, AutoHookMode, CaptureMode, MetricKind, SceneProfile, ScreenAnchor, WidgetConfig,
+};
 
 pub const BUILTIN_PRESET_IDS: &[&str] = &[
     "barra-inline",
@@ -22,6 +24,8 @@ pub fn default_app_config() -> AppConfig {
         custom_games: Vec::new(),
         excluded_apps: Vec::new(),
         capture_mode: CaptureMode::AutoEtwFirst,
+        auto_hook_mode: AutoHookMode::Off,
+        auto_hook_games: Vec::new(),
         web_port: 4848,
         toggle_hotkey: "F9".to_string(),
         cycle_scene_hotkey: "F10".to_string(),

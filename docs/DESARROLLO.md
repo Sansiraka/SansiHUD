@@ -24,6 +24,8 @@ Documentación técnica orientada a personas que desean compilar, probar, empaqu
 
 - **Sensores sin WMI:** CPU (`%`, `MHz`) y RAM vía Win32, presupuesto de VRAM vía `DXGI`, uso/VRAM vía `PDH`, métricas de GPU vía **AMD ADL2** (`atiadlxx.dll`) y **NVIDIA NVML** (`nvml.dll`), temperatura nativa de CPU mediante el driver firmado **PawnIO** (`modules/IntelMSR.bin`, `modules/AMDFamily17.bin`) y respaldo opcional a **HWiNFO Shared Memory** o **LibreHardwareMonitor HTTP** (`127.0.0.1:8085/data.json`).
 - **Telemetría de red:** seguimiento por PID de conexiones públicas vía **ETW `Microsoft-Windows-Kernel-Network`** (IPv4) y tabla TCP (`GetExtendedTcpTable`), sonda **ICMP** (`IcmpSendEcho`) priorizando el servidor del juego con respaldo a `1.1.1.1` / `8.8.8.8`, estimación de pérdida por retransmisiones TCP y velocidad de bajada/subida (`Mbps`) vía `GetIfEntry2` / `GetIfTable2`.
+- **Detección adaptativa de pantalla completa y API gráfica:** `sensors.rs` consulta `SHQueryUserNotificationState` (`QUNS_RUNNING_D3D_FULL_SCREEN`) junto con `IsWow64Process` y `TH32CS_SNAPMODULE` (omitido en procesos Anti-Cheat) para informar `display_mode`, `graphics_api`, `hook_active` y `target_is_wow64`. En modo *opt-in* (`auto_hook_mode`: `whitelist_only` o `safe_dx11_fse`), adjunta `sansihud_hook.dll` una vez por PID en juegos DX11 x64 sin Anti-Cheat y pausa la ventana Win32 (`ipc_only`) mientras el hook dibuja por IPC.
+- **Endpoints y WebSocket:** `SetAutoHook { mode, games }` actualiza la adaptación automática y sanitiza entradas excluidas o asociadas a Anti-Cheat.
 
 ## 🌐 Endpoints del Servidor Local (`127.0.0.1:4848`)
 
@@ -74,7 +76,7 @@ cargo run -p monitor-app -- --simulate --open
 ## 🧪 Testing
 
 ```powershell
-# Ejecutar los 34 tests unitarios/integración del workspace
+# Ejecutar los 37 tests unitarios/integración del workspace
 cargo test --workspace
 ```
 
@@ -84,8 +86,8 @@ Los tests cubren: validación Anti-Cheat y formateo de argumentos (`monitor-app`
 
 ```powershell
 # Compila en release, ejecuta tests, verifica dependencias Win32 y genera:
-# - dist\SansiHUD-Setup-v1.1.0.exe (instalador Inno Setup 6)
-# - dist\SansiHUD-v1.1.0-Windows-x64.zip (paquete portátil)
+# - dist\SansiHUD-Setup-v1.2.0.exe (instalador Inno Setup 6)
+# - dist\SansiHUD-v1.2.0-Windows-x64.zip (paquete portátil)
 # - dist\SHA256SUMS.txt
 .\scripts\package.ps1
 ```

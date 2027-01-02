@@ -12,6 +12,7 @@ pub struct HookTelemetryReader {
     view: Option<MEMORY_MAPPED_VIEW_ADDRESS>,
     last_seq: u64,
     last_pid: u32,
+    last_activity_ms: u64,
 }
 
 unsafe impl Send for HookTelemetryReader {}
@@ -23,6 +24,7 @@ impl HookTelemetryReader {
             view: None,
             last_seq: 0,
             last_pid: 0,
+            last_activity_ms: 0,
         }
     }
 
@@ -83,6 +85,7 @@ impl HookTelemetryReader {
             acc.clear();
             self.last_pid = snapshot.pid;
             self.last_seq = 0;
+            self.last_activity_ms = 0;
         }
 
         let delta = snapshot.seq.saturating_sub(self.last_seq);
@@ -95,10 +98,13 @@ impl HookTelemetryReader {
                 acc.push_frame(now_ms, snapshot.frame_times_us[idx]);
             }
             self.last_seq = snapshot.seq;
+            self.last_activity_ms = now_ms;
             return true;
         }
 
-        false
+        self.last_pid != 0
+            && self.last_activity_ms > 0
+            && now_ms.saturating_sub(self.last_activity_ms) <= 1_500
     }
 }
 

@@ -118,7 +118,7 @@ try {
     $totalBytes = (Get-ChildItem -Path $installDir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
     $estKb = [int][Math]::Max(1, [Math]::Round($totalBytes / 1024))
     $appVersion = (Get-Item $exePath).VersionInfo.ProductVersion
-    if (-not $appVersion) { $appVersion = "1.1.0" }
+    if (-not $appVersion) { $appVersion = "1.2.0" }
     Set-ItemProperty -Path $uninstKey -Name "DisplayName" -Value "SansiHUD"
     Set-ItemProperty -Path $uninstKey -Name "DisplayVersion" -Value $appVersion
     Set-ItemProperty -Path $uninstKey -Name "Publisher" -Value "Sansiraka"

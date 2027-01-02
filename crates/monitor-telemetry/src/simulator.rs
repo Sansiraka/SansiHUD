@@ -1,5 +1,8 @@
 use crate::frame_stats::FrameStatsAccumulator;
-use monitor_core::{CaptureStatus, MonitorInfoSnapshot, PawnIoStatus, SensorSources, TelemetrySnapshot};
+use monitor_core::{
+    CaptureStatus, DisplayMode, GraphicsApi, MonitorInfoSnapshot, PawnIoStatus, SensorSources,
+    TelemetrySnapshot,
+};
 
 pub struct SimulatedTelemetry {
     tick: u64,
@@ -79,6 +82,10 @@ impl SimulatedTelemetry {
             net_upload_mbps: Some((2.4 + phase.sin() * 0.8).max(0.1)),
             net_target: "162.249.72.1".to_string(),
             net_target_is_game: true,
+            display_mode: DisplayMode::Borderless,
+            graphics_api: GraphicsApi::Dx11,
+            hook_active: false,
+            target_is_wow64: false,
         }
     }
 }

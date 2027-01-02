@@ -199,6 +199,7 @@
                 <button id="btn-add-fg-game" type="button" class="btn btn-sm">+ Marcar como juego</button>
                 <button id="btn-exclude-fg-app" type="button" class="btn btn-sm" hidden>Excluir del overlay</button>
               </div>
+              <p id="adaptive-hint" class="sensor-hint" hidden></p>
 
               <div class="system-controls" aria-label="Inicio y permisos de Windows">
                 <label class="check-row">
@@ -412,6 +413,44 @@
         </select>
       </div>
 
+      <fieldset class="exclude-section" id="auto-hook-fieldset">
+        <legend>Adaptación automática (Pantalla completa exclusiva)</legend>
+        <p class="system-subhint">
+          En <em>Ventana sin bordes</em> siempre se usa el overlay ETW sin inyección. En <em>Pantalla completa exclusiva</em> real,
+          puedes elegir si adjuntar automáticamente <code>sansihud_hook.dll</code> (solo juegos DX11 x64 sin Anti-Cheat).
+        </p>
+        <div class="radio-stack">
+          <div class="radio-row">
+            <input id="auto-hook-off" name="auto_hook_mode" type="radio" value="off" checked />
+            <label for="auto-hook-off">Desactivado (recomendado: cero inyección automática)</label>
+          </div>
+          <div class="radio-row">
+            <input id="auto-hook-whitelist" name="auto_hook_mode" type="radio" value="whitelist_only" />
+            <label for="auto-hook-whitelist">Solo en los juegos de mi lista de auto-hook DX11</label>
+          </div>
+          <div class="radio-row">
+            <input id="auto-hook-safe" name="auto_hook_mode" type="radio" value="safe_dx11_fse" />
+            <label for="auto-hook-safe">Cualquier juego DX11 x64 sin Anti-Cheat conocido</label>
+          </div>
+        </div>
+        <p id="hook-dll-missing-hint" class="system-subhint" hidden>
+          <code>sansihud_hook.dll</code> no está instalado. Reinstala SansiHUD marcando el componente opcional
+          <em>Hook DX11</em> o usa <em>Ventana sin bordes</em>.
+        </p>
+        <div id="auto-hook-games-wrap" class="field-group" hidden>
+          <label for="auto-hook-games-input">Juegos permitidos para auto-hook DX11 (.exe separados por coma)</label>
+          <input
+            id="auto-hook-games-input"
+            name="auto_hook_games"
+            type="text"
+            placeholder="mi_juego_dx11.exe, otro.exe"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+          />
+        </div>
+      </fieldset>
+
       <section class="exclude-section" aria-labelledby="exclude-section-title">
         <div class="exclude-head">
           <h3 id="exclude-section-title">Excluir aplicaciones del overlay</h3>
@@ -508,9 +547,10 @@
             <strong id="about-version">SansiHUD v{{APP_VERSION}}</strong> · Monitor de rendimiento de bajo consumo para Windows.
           </p>
           <p id="about-changelog" class="system-subhint">
-            <strong>Novedades en v1.1.0:</strong> selector de aplicaciones y procesos activos con formato
-            <code>Nombre (proceso.exe)</code> para excluirlos del overlay, exclusión predeterminada de terminales GPU
-            (como Warp) y encabezados anti-caché para mantener esta vista sincronizada en cada versión.
+            <strong>Novedades en v1.2.0:</strong> detección automática de modo de pantalla (<em>Ventana sin bordes</em> vs
+            <em>Pantalla completa exclusiva</em>) y API gráfica (DX9/DX11/DX12/Vulkan/OpenGL), auto-hook DX11 adaptativo
+            opcional para juegos x64 sin Anti-Cheat, ocultado automático de la ventana Win32 cuando el hook IPC dibuja y
+            corrección de <code>F9</code> en el buffer compartido IPC.
           </p>
           <p class="system-subhint">
             Código de SansiHUD bajo licencia <strong>MIT</strong> (dependencias Rust permisivas en <code>Cargo.lock</code>).

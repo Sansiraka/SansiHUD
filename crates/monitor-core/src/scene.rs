@@ -37,6 +37,23 @@ impl Default for CaptureMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum AutoHookMode {
+    /// Nunca inyecta automáticamente (comportamiento seguro por defecto).
+    Off,
+    /// Auto-adjunta el hook DX11 en FSE solo a los juegos indicados en `auto_hook_games`.
+    WhitelistOnly,
+    /// Auto-adjunta el hook DX11 en FSE a cualquier juego DX11 x64 sin Anti-Cheat conocido.
+    SafeDx11Fse,
+}
+
+impl Default for AutoHookMode {
+    fn default() -> Self {
+        Self::Off
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MetricKind {
     Fps,
     FrametimeMs,
@@ -274,6 +291,10 @@ pub struct AppConfig {
     #[serde(default)]
     pub excluded_apps: Vec<String>,
     pub capture_mode: CaptureMode,
+    #[serde(default)]
+    pub auto_hook_mode: AutoHookMode,
+    #[serde(default)]
+    pub auto_hook_games: Vec<String>,
     pub web_port: u16,
     pub toggle_hotkey: String,
     pub cycle_scene_hotkey: String,
@@ -321,6 +342,12 @@ impl AppConfig {
         self.custom_games = sanitize_exe_list(&self.custom_games)
             .into_iter()
             .filter(|g| !matches_exe_list(&excluded_ref, g))
+            .collect();
+        self.auto_hook_games = sanitize_exe_list(&self.auto_hook_games)
+            .into_iter()
+            .filter(|g| {
+                !matches_exe_list(&excluded_ref, g) && anticheat_block_reason(g).is_none()
+            })
             .collect();
         for s in &mut self.scenes {
             s.sanitize();
@@ -424,6 +451,39 @@ fn backup_corrupt_file(path: &Path) -> Option<std::path::PathBuf> {
     let bak = path.with_file_name(format!("{file_name}.corrupt-{ts}.bak"));
     fs::copy(path, &bak).ok()?;
     Some(bak)
+}
+
+const ANTICHEAT_KEYWORDS: &[&str] = &[
+    "vgk",
+    "vgc",
+    "valorant",
+    "riotclient",
+    "easyanticheat",
+    "eac",
+    "battleye",
+    "beservice",
+    "bedaisy",
+    "ricochet",
+    "faceit",
+    "esportal",
+    "gameguard",
+    "nprotect",
+    "xigncode",
+    "anticheat",
+    "fortnite",
+    "r5apex",
+    "cs2",
+    "cod",
+];
+
+/// Devuelve el motivo de bloqueo si un ejecutable está asociado a Anti-Cheat o títulos protegidos.
+pub fn anticheat_block_reason(exe_name: &str) -> Option<&'static str> {
+    let lower = exe_name.to_ascii_lowercase();
+    if ANTICHEAT_KEYWORDS.iter().any(|kw| lower.contains(kw)) {
+        Some("Proceso asociado a Anti-Cheat o título protegido. Usa el modo ETW + Overlay transparente.")
+    } else {
+        None
+    }
 }
 
 /// Normaliza un nombre o ruta de ejecutable (`C:\Apps\Warp\warp.exe` -> `warp.exe`, `warp` -> `warp.exe`).
@@ -667,5 +727,23 @@ mod tests {
         assert_eq!(cfg.excluded_apps, vec!["WARP.exe".to_string()]);
         assert_eq!(cfg.custom_games, vec!["MiJuego.exe".to_string()]);
         assert!(matches_exe_list(&cfg.excluded_apps, "warp.exe"));
+    }
+
+    #[test]
+    fn sanitize_strips_excluded_and_anticheat_from_auto_hook_games() {
+        assert!(anticheat_block_reason("VALORANT-Win64-Shipping.exe").is_some());
+        assert!(anticheat_block_reason("EasyAntiCheat_EOS.exe").is_some());
+        assert!(anticheat_block_reason("MyDX11Game.exe").is_none());
+
+        let mut cfg = AppConfig::default();
+        cfg.excluded_apps = vec!["ExcludedGame.exe".to_string()];
+        cfg.auto_hook_games = vec![
+            "ExcludedGame.exe".to_string(),
+            "valorant.exe".to_string(),
+            "MyDX11Game".to_string(),
+            "mydx11game.exe".to_string(),
+        ];
+        cfg.sanitize();
+        assert_eq!(cfg.auto_hook_games, vec!["MyDX11Game.exe".to_string()]);
     }
 }

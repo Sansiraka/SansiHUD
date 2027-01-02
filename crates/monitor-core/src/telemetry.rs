@@ -35,6 +35,38 @@ impl Default for PawnIoStatus {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DisplayMode {
+    Desktop,
+    Windowed,
+    Borderless,
+    ExclusiveFullscreen,
+}
+
+impl Default for DisplayMode {
+    fn default() -> Self {
+        Self::Desktop
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GraphicsApi {
+    Unknown,
+    Dx9,
+    Dx11,
+    Dx12,
+    Vulkan,
+    OpenGl,
+}
+
+impl Default for GraphicsApi {
+    fn default() -> Self {
+        Self::Unknown
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MonitorInfoSnapshot {
     pub index: u32,
@@ -108,6 +140,14 @@ pub struct TelemetrySnapshot {
     pub net_target: String,
     #[serde(default)]
     pub net_target_is_game: bool,
+    #[serde(default)]
+    pub display_mode: DisplayMode,
+    #[serde(default)]
+    pub graphics_api: GraphicsApi,
+    #[serde(default)]
+    pub hook_active: bool,
+    #[serde(default)]
+    pub target_is_wow64: bool,
 }
 
 impl TelemetrySnapshot {
