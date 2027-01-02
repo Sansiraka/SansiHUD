@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="light dark" />
   <title>SansiHUD — Estudio de Overlay</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v={{APP_VERSION}}" />
 </head>
 <body>
   <div class="studio-app">
@@ -14,7 +14,7 @@
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">S</span>
           <strong>SansiHUD</strong>
-          <span id="app-version" class="brand-version" aria-label="Versión"></span>
+          <span id="app-version" class="brand-version" aria-label="Versión">v{{APP_VERSION}}</span>
         </div>
 
         <span id="conn-badge" class="pill warn" aria-live="polite">Conectando…</span>
@@ -37,7 +37,7 @@
         </button>
 
         <button id="btn-open-advanced" type="button" class="btn" command="show-modal" commandfor="advanced-dialog">
-          Avanzado
+          Configuración
         </button>
       </div>
 
@@ -197,6 +197,7 @@
               <div id="fg-game-hint" class="fg-game-hint" hidden>
                 <span id="fg-hint-text"></span>
                 <button id="btn-add-fg-game" type="button" class="btn btn-sm">+ Marcar como juego</button>
+                <button id="btn-exclude-fg-app" type="button" class="btn btn-sm" hidden>Excluir del overlay</button>
               </div>
 
               <div class="system-controls" aria-label="Inicio y permisos de Windows">
@@ -394,28 +395,64 @@
     </main>
   </div>
 
-  <!-- MODAL AVANZADO -->
+  <!-- MODAL DE CONFIGURACIÓN Y DETECCIÓN -->
   <dialog id="advanced-dialog" class="dialog" closedby="any" aria-labelledby="dlg-title">
     <div class="dialog-header">
-      <h2 id="dlg-title">Ajustes avanzados y detección</h2>
-      <button type="button" class="btn btn-sm" command="close" commandfor="advanced-dialog" onclick="this.closest('dialog').close()">Cerrar</button>
+      <h2 id="dlg-title">Configuración y detección de aplicaciones</h2>
+      <button id="btn-close-advanced" type="button" class="btn btn-sm" command="close" commandfor="advanced-dialog">Cerrar</button>
     </div>
 
     <div class="dialog-body">
       <div class="field-group">
         <label for="capture-mode">Modo de captura</label>
-        <select id="capture-mode">
+        <select id="capture-mode" name="capture_mode">
           <option value="auto_etw_first">Automático (ETW + Overlay seguro)</option>
           <option value="etw_only">Solo ETW (Compatible con Anti-Cheat)</option>
           <option value="dx11_hook_ipc">DX11 Hook IPC (Pantalla completa exclusiva x64)</option>
         </select>
       </div>
 
+      <section class="exclude-section" aria-labelledby="exclude-section-title">
+        <div class="exclude-head">
+          <h3 id="exclude-section-title">Excluir aplicaciones del overlay</h3>
+          <button id="btn-refresh-exclude-procs" type="button" class="btn btn-sm">Actualizar lista</button>
+        </div>
+
+        <div id="excluded-apps-chips" class="excluded-chips" aria-live="polite"></div>
+
+        <search aria-label="Filtrar aplicaciones y procesos activos">
+          <div class="field-group">
+            <label for="exclude-proc-search">Aplicaciones y procesos activos</label>
+            <p id="exclude-proc-help" class="system-subhint">
+              Selecciona cualquier aplicación activa (por ejemplo, <strong>Warp (warp.exe)</strong>) para que el overlay nunca se muestre sobre ella.
+            </p>
+            <input
+              id="exclude-proc-search"
+              name="exclude_proc_search"
+              type="search"
+              placeholder="Filtrar por aplicación o proceso (ej. Warp, warp.exe)…"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              aria-describedby="exclude-proc-help"
+            />
+          </div>
+        </search>
+
+        <ul id="exclude-app-list" class="process-list exclude-app-list" role="list"></ul>
+      </section>
+
       <div class="field-group">
         <span class="field-label">Atajos globales (F1–F12, A–Z, Insert, Home, End, PageUp/Down, Space)</span>
         <div class="field-row-2">
-          <input id="hk-toggle" type="text" placeholder="F9" aria-label="Atajo para mostrar u ocultar overlay" />
-          <input id="hk-cycle" type="text" placeholder="F10" aria-label="Atajo para cambiar escena" />
+          <div class="field-group">
+            <label for="hk-toggle">Mostrar / ocultar overlay</label>
+            <input id="hk-toggle" name="hk_toggle" type="text" placeholder="F9" autocorrect="off" autocapitalize="none" spellcheck="false" />
+          </div>
+          <div class="field-group">
+            <label for="hk-cycle">Cambiar escena</label>
+            <input id="hk-cycle" name="hk_cycle" type="text" placeholder="F10" autocorrect="off" autocapitalize="none" spellcheck="false" />
+          </div>
         </div>
         <div class="proc-toolbar">
           <button id="btn-save-hotkeys" type="button" class="btn btn-sm">Guardar atajos</button>
@@ -425,7 +462,7 @@
 
       <div class="field-group">
         <label for="custom-games-input">Lista blanca de juegos extra (.exe separados por coma)</label>
-        <input id="custom-games-input" type="text" placeholder="mi_juego.exe, otro.exe" />
+        <input id="custom-games-input" name="custom_games" type="text" placeholder="mi_juego.exe, otro.exe" autocorrect="off" autocapitalize="none" spellcheck="false" />
       </div>
 
       <label class="check-row">
@@ -448,14 +485,15 @@
             <button id="btn-refresh-procs" type="button" class="btn btn-sm">Actualizar lista</button>
             <span id="attach-feedback" class="attach-msg"></span>
           </div>
-          <ul id="process-list" class="process-list"></ul>
+          <ul id="process-list" class="process-list" role="list"></ul>
         </div>
       </details>
 
       <details class="adv-details">
         <summary>Respaldo JSON de la escena</summary>
         <div class="details-body">
-          <textarea id="json-textarea" rows="8" spellcheck="false"></textarea>
+          <label for="json-textarea" class="sr-only">JSON de la escena activa</label>
+          <textarea id="json-textarea" name="scene_json" rows="8" spellcheck="false"></textarea>
           <div class="segmented-2">
             <button id="btn-copy-json" type="button" class="btn btn-sm">Copiar JSON</button>
             <button id="btn-apply-json" type="button" class="btn btn-sm btn-primary">Aplicar JSON</button>
@@ -463,11 +501,16 @@
         </div>
       </details>
 
-      <details class="adv-details">
-        <summary>Acerca de y Licencias</summary>
+      <details id="about-details" class="adv-details">
+        <summary id="about-summary">Acerca de y Licencias (v{{APP_VERSION}})</summary>
         <div class="details-body">
           <p class="system-subhint">
-            <strong id="about-version">SansiHUD</strong> · Monitor de rendimiento de bajo consumo para Windows.
+            <strong id="about-version">SansiHUD v{{APP_VERSION}}</strong> · Monitor de rendimiento de bajo consumo para Windows.
+          </p>
+          <p id="about-changelog" class="system-subhint">
+            <strong>Novedades en v1.1.0:</strong> selector de aplicaciones y procesos activos con formato
+            <code>Nombre (proceso.exe)</code> para excluirlos del overlay, exclusión predeterminada de terminales GPU
+            (como Warp) y encabezados anti-caché para mantener esta vista sincronizada en cada versión.
           </p>
           <p class="system-subhint">
             Código de SansiHUD bajo licencia <strong>MIT</strong> (dependencias Rust permisivas en <code>Cargo.lock</code>).
@@ -484,6 +527,6 @@
     </div>
   </dialog>
 
-  <script src="/app.js"></script>
+  <script src="/app.js?v={{APP_VERSION}}"></script>
 </body>
 </html>

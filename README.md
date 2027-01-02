@@ -36,7 +36,7 @@ A diferencia de otros monitores pesados o llenos de menús confusos, SansiHUD se
 
 - **🪶 Ultraligero y sin lag:** aplicación nativa de apenas ~2.8 MB (`sansihud.exe`) con renderizado directo en pantalla para mantener el consumo de CPU, RAM y GPU al mínimo.
 - **🛡️ Pensado para juegos con Anti-Cheat:** por defecto **no inyecta ninguna DLL** en tus juegos. Captura los FPS mediante los eventos nativos de Windows (ETW) y dibuja en una ventana transparente que deja pasar todos los clics.
-- **🎮 Solo aparece cuando juegas:** se oculta automáticamente en el escritorio y se muestra al abrir un juego (puedes añadir cualquier `.exe` a tu lista de juegos con un clic).
+- **🎮 Solo aparece cuando juegas:** se oculta automáticamente en el escritorio y se muestra al abrir un juego. Incluye un selector de aplicaciones activas (`Nombre (proceso.exe)`) para **excluir con un clic cualquier programa** donde no quieras ver el overlay (o marcar juegos extra).
 - **🎨 Editor visual en vivo:** abre `http://127.0.0.1:4848` desde la bandeja del sistema para arrastrar widgets, cambiar colores, fuentes, opacidad, tamaños, barras y alertas de temperatura o FPS **al instante** sobre un lienzo proporcional a tu monitor.
 - **🖥️ Listo para multimonitor:** detecta automáticamente el monitor donde corre el juego activo, o te deja fijar el principal u otra pantalla.
 - **📡 Telemetría de red integrada:** además de hardware y FPS, supervisa tu **ping (ms)**, **pérdida de paquetes (%)** y **velocidad de bajada/subida (Mbps)**.
@@ -52,8 +52,8 @@ Ve a [**Releases**](https://github.com/Sansiraka/SansiHUD/releases/latest) y eli
 
 | Archivo | Tamaño aprox. | Recomendado para |
 | :--- | :---: | :--- |
-| **`SansiHUD-Setup-v1.0.1.exe`** | ~2.9 MB | **La mayoría de usuarios.** Asistente gráfico con opción de inicio automático con Windows y soporte opcional para temperatura de CPU (PawnIO). |
-| **`SansiHUD-v1.0.1-Windows-x64.zip`** | ~1.4 MB | **Uso portátil** o instalación en 1 clic (`Instalar_SansiHUD.bat`) sin asistente gráfico. |
+| **`SansiHUD-Setup-v1.1.0.exe`** | ~2.9 MB | **La mayoría de usuarios.** Asistente gráfico con opción de inicio automático con Windows y soporte opcional para temperatura de CPU (PawnIO). |
+| **`SansiHUD-v1.1.0-Windows-x64.zip`** | ~1.4 MB | **Uso portátil** o instalación en 1 clic (`Instalar_SansiHUD.bat`) sin asistente gráfico. |
 | **`SHA256SUMS.txt`** | < 1 KB | Verificar la integridad de las descargas con suma SHA-256. |
 
 > [!TIP]
@@ -70,7 +70,7 @@ Ve a [**Releases**](https://github.com/Sansiraka/SansiHUD/releases/latest) y eli
    - **`F9`** → Mostrar / ocultar el overlay.
    - **`F10`** → Cambiar entre tus escenas guardadas.
 
-*(Ambos atajos son editables en vivo desde **Avanzado** en el editor.)*
+*(Ambos atajos y la lista de aplicaciones excluidas son editables en vivo desde **Configuración** en el editor.)*
 
 ---
 
@@ -155,7 +155,7 @@ La vista `/obs` tiene fondo transparente y se actualiza en vivo cada vez que cam
 
 - **`F9`:** mostrar / ocultar el overlay en pantalla.
 - **`F10`:** alternar entre tus escenas guardadas.
-- **Atajos personalizables:** desde **Avanzado** puedes usar `F1–F12`, letras/números, `Insert`, `Home`, `End`, `Delete`, `PageUp`/`PageDown`, `Space` y modificadores (`Ctrl`, `Alt`, `Shift`).
+- **Atajos personalizables:** desde **Configuración** puedes usar `F1–F12`, letras/números, `Insert`, `Home`, `End`, `Delete`, `PageUp`/`PageDown`, `Space` y modificadores (`Ctrl`, `Alt`, `Shift`).
 - **Icono en la bandeja del sistema:** doble clic abre el editor; clic derecho da acceso rápido a mostrar/ocultar, *Solo en juegos*, cambiar escena, iniciar con Windows, reiniciar como Administrador o salir.
 
 ---

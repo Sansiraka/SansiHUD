@@ -170,7 +170,7 @@
   }
 
   /* Botones, campos y etiquetas de estado */
-  .btn, select, input[type="text"], input[type="number"], textarea {
+  .btn, select, input[type="text"], input[type="search"], input[type="number"], textarea {
     border: 1px solid var(--border-strong);
     border-radius: var(--radius);
     background: var(--input-bg);
@@ -582,6 +582,13 @@
 
   .system-subhint[hidden] {
     display: none;
+  }
+
+  .dialog-body .system-subhint {
+    margin: 0;
+    padding-left: 0;
+    font-size: 12px;
+    line-height: 1.45;
   }
 
   .elevation-box {
@@ -1029,6 +1036,94 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--bg-panel);
+  }
+
+  .exclude-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-panel-alt);
+  }
+
+  .exclude-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .exclude-head h3 {
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 700;
+  }
+
+  .excluded-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .excluded-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 7px;
+    border: 1px solid var(--active-row-border);
+    border-radius: var(--radius);
+    background: var(--active-row);
+    font-size: 12px;
+  }
+
+  .excluded-chip-remove {
+    padding: 1px 6px;
+    min-height: 22px;
+    font-size: 11px;
+  }
+
+  .exclude-app-list {
+    max-height: 210px;
+  }
+
+  .process-row.is-excluded {
+    border-color: var(--active-row-border);
+    background: var(--active-row);
+  }
+
+  .proc-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .proc-app-name {
+    font-weight: 600;
+  }
+
+  .proc-exe {
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+
+  .proc-badge {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--muted-pill-bg);
+    color: var(--muted-pill-text);
+  }
+
+  .proc-badge.active-win {
+    background: var(--bg-titlebar);
+    color: var(--titlebar-text);
   }
 
   /* Responsive: pantallas medianas / ventana dividida (760px - 1120px) */

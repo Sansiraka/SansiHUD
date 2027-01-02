@@ -292,6 +292,13 @@ const NON_GAME_PROCESSES: &[&str] = &[
     "powershell.exe",
     "pwsh.exe",
     "windowsterminal.exe",
+    "wt.exe",
+    "warp.exe",
+    "alacritty.exe",
+    "wezterm-gui.exe",
+    "kitty.exe",
+    "tabby.exe",
+    "hyper.exe",
     "conhost.exe",
     "code.exe",
     "antigravity.exe",
@@ -1422,6 +1429,7 @@ mod tests {
         assert!(is_non_game_process("explorer.exe"));
         assert!(is_non_game_process("Chrome.exe"));
         assert!(is_non_game_process("Discord.exe"));
+        assert!(is_non_game_process("warp.exe"));
         assert!(!is_non_game_process("FortniteClient-Win64-Shipping.exe"));
         assert!(!is_non_game_process("Cyberpunk2077.exe"));
     }

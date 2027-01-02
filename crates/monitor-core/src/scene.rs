@@ -271,6 +271,8 @@ pub struct AppConfig {
     #[serde(default = "default_target_monitor")]
     pub target_monitor: String,
     pub custom_games: Vec<String>,
+    #[serde(default)]
+    pub excluded_apps: Vec<String>,
     pub capture_mode: CaptureMode,
     pub web_port: u16,
     pub toggle_hotkey: String,
@@ -314,6 +316,12 @@ impl AppConfig {
         if self.target_monitor.trim().is_empty() {
             self.target_monitor = default_target_monitor();
         }
+        self.excluded_apps = sanitize_exe_list(&self.excluded_apps);
+        let excluded_ref = self.excluded_apps.clone();
+        self.custom_games = sanitize_exe_list(&self.custom_games)
+            .into_iter()
+            .filter(|g| !matches_exe_list(&excluded_ref, g))
+            .collect();
         for s in &mut self.scenes {
             s.sanitize();
         }
@@ -416,6 +424,60 @@ fn backup_corrupt_file(path: &Path) -> Option<std::path::PathBuf> {
     let bak = path.with_file_name(format!("{file_name}.corrupt-{ts}.bak"));
     fs::copy(path, &bak).ok()?;
     Some(bak)
+}
+
+/// Normaliza un nombre o ruta de ejecutable (`C:\Apps\Warp\warp.exe` -> `warp.exe`, `warp` -> `warp.exe`).
+pub fn normalize_exe_name(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let base = trimmed
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(trimmed)
+        .trim();
+    if base.is_empty() {
+        return None;
+    }
+    if base.contains('.') {
+        Some(base.to_string())
+    } else {
+        Some(format!("{base}.exe"))
+    }
+}
+
+/// Comprueba si `process_name` coincide (sin distinción de mayúsculas/minúsculas) con alguna entrada de `list`.
+pub fn matches_exe_list(list: &[String], process_name: &str) -> bool {
+    let Some(proc_norm) = normalize_exe_name(process_name) else {
+        return false;
+    };
+    let proc_lower = proc_norm.to_ascii_lowercase();
+    let proc_stem = proc_lower.strip_suffix(".exe").unwrap_or(&proc_lower);
+
+    list.iter().any(|entry| {
+        let Some(norm) = normalize_exe_name(entry) else {
+            return false;
+        };
+        let entry_lower = norm.to_ascii_lowercase();
+        if entry_lower == proc_lower {
+            return true;
+        }
+        let entry_stem = entry_lower.strip_suffix(".exe").unwrap_or(&entry_lower);
+        entry_stem == proc_stem
+    })
+}
+
+fn sanitize_exe_list(raw: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for item in raw {
+        if let Some(norm) = normalize_exe_name(item) {
+            if !matches_exe_list(&out, &norm) {
+                out.push(norm);
+            }
+        }
+    }
+    out
 }
 
 pub fn normalize_hex_rgba(input: &str, fallback: &str) -> String {
@@ -585,5 +647,25 @@ mod tests {
         assert!(has_bak);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn normalizes_and_prioritizes_excluded_apps_over_custom_games() {
+        assert_eq!(
+            normalize_exe_name("C:\\Users\\Test\\Warp\\warp.exe"),
+            Some("warp.exe".to_string())
+        );
+        assert_eq!(normalize_exe_name("warp"), Some("warp.exe".to_string()));
+        assert!(matches_exe_list(&["warp.exe".to_string()], "WARP.EXE"));
+        assert!(matches_exe_list(&["warp".to_string()], "warp.exe"));
+
+        let mut cfg = AppConfig::default();
+        cfg.custom_games = vec!["warp.exe".to_string(), "MiJuego.exe".to_string()];
+        cfg.excluded_apps = vec!["WARP".to_string(), "warp.exe".to_string()];
+        cfg.sanitize();
+
+        assert_eq!(cfg.excluded_apps, vec!["WARP.exe".to_string()]);
+        assert_eq!(cfg.custom_games, vec!["MiJuego.exe".to_string()]);
+        assert!(matches_exe_list(&cfg.excluded_apps, "warp.exe"));
     }
 }

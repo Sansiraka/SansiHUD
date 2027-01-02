@@ -5,10 +5,10 @@
 #define MyAppExeName "sansihud.exe"
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.1"
+  #define MyAppVersion "1.1.0"
 #endif
 #ifndef MyAppVersionQuad
-  #define MyAppVersionQuad "1.0.1.0"
+  #define MyAppVersionQuad "1.1.0.0"
 #endif
 
 [Setup]

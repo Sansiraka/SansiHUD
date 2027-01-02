@@ -9,5 +9,8 @@ pub use ipc::{
     SHARED_TELEMETRY_MAP_NAME,
 };
 pub use presets::{builtin_presets, default_app_config, is_builtin_preset, BUILTIN_PRESET_IDS};
-pub use scene::{AppConfig, CaptureMode, MetricKind, SceneProfile, ScreenAnchor, WidgetConfig};
+pub use scene::{
+    matches_exe_list, normalize_exe_name, AppConfig, CaptureMode, MetricKind, SceneProfile,
+    ScreenAnchor, WidgetConfig,
+};
 pub use telemetry::{CaptureStatus, MonitorInfoSnapshot, PawnIoStatus, SensorSources, TelemetrySnapshot};

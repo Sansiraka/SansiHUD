@@ -40,6 +40,7 @@ pub struct TelemetryCollector {
     simulate: bool,
     capture_mode: CaptureMode,
     custom_games: Vec<String>,
+    excluded_apps: Vec<String>,
     target_monitor: String,
     stop_flag: Arc<AtomicBool>,
 }
@@ -90,6 +91,7 @@ impl TelemetryCollector {
             simulate: config.simulate,
             capture_mode: config.capture_mode,
             custom_games: Vec::new(),
+            excluded_apps: Vec::new(),
             target_monitor: "auto".to_string(),
             stop_flag,
         }
@@ -101,6 +103,10 @@ impl TelemetryCollector {
 
     pub fn set_custom_games(&mut self, games: Vec<String>) {
         self.custom_games = games;
+    }
+
+    pub fn set_excluded_apps(&mut self, apps: Vec<String>) {
+        self.excluded_apps = apps;
     }
 
     pub fn set_target_monitor(&mut self, target: String) {
@@ -172,11 +178,11 @@ impl TelemetryCollector {
         } else {
             fg_pid
         };
-        let in_custom = self
-            .custom_games
-            .iter()
-            .any(|g| g.eq_ignore_ascii_case(&active_process));
+        let is_excluded = monitor_core::matches_exe_list(&self.excluded_apps, &active_process);
+        let in_custom =
+            !is_excluded && monitor_core::matches_exe_list(&self.custom_games, &active_process);
         let in_game = active_pid != 0
+            && !is_excluded
             && (hook_active
                 || in_custom
                 || (!sensors::is_non_game_process(&active_process)

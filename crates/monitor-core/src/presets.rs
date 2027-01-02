@@ -20,6 +20,7 @@ pub fn default_app_config() -> AppConfig {
         only_in_games: true,
         target_monitor: "auto".to_string(),
         custom_games: Vec::new(),
+        excluded_apps: Vec::new(),
         capture_mode: CaptureMode::AutoEtwFirst,
         web_port: 4848,
         toggle_hotkey: "F9".to_string(),

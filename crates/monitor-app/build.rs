@@ -72,7 +72,7 @@ fn embed_windows_resources(manifest_dir: &Path, out_dir: &Path) {
         return;
     }
 
-    let pkg_version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "1.0.0".to_string());
+    let pkg_version = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "1.1.0".to_string());
     let quad = parse_version_quad(&pkg_version);
     let quad_comma = format!("{},{},{},{}", quad.0, quad.1, quad.2, quad.3);
     let quad_dot = format!("{}.{}.{}.{}", quad.0, quad.1, quad.2, quad.3);

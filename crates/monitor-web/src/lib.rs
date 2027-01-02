@@ -47,6 +47,12 @@ pub struct StatePayload {
 pub struct ProcessCandidate {
     pub pid: u32,
     pub name: String,
+    #[serde(default)]
+    pub app_name: String,
+    #[serde(default)]
+    pub has_window: bool,
+    #[serde(default)]
+    pub is_default_non_game: bool,
     pub blocked_anticheat: bool,
     pub block_reason: Option<String>,
 }
@@ -68,6 +74,8 @@ enum ClientWsMessage {
     SetOnlyInGames { only_in_games: bool },
     SetTargetMonitor { target_monitor: String },
     AddCustomGame { name: String },
+    AddExcludedApp { name: String },
+    RemoveExcludedApp { name: String },
     SetCaptureMode { mode: CaptureMode },
     SetSkipElevationPrompt { skip: bool },
     SetAutostart { enabled: bool },
@@ -277,21 +285,35 @@ pub async fn serve_web_server(port: u16, state: Arc<WebAppState>) -> Result<(), 
         .map_err(|e| format!("Error en servidor web: {e}"))
 }
 
-async fn serve_index() -> Html<&'static str> {
-    Html(INDEX_HTML)
+const NO_CACHE_VALUE: &str = "no-store, no-cache, must-revalidate";
+
+async fn serve_index() -> impl IntoResponse {
+    (
+        [(header::CACHE_CONTROL, NO_CACHE_VALUE)],
+        Html(INDEX_HTML.replace("{{APP_VERSION}}", env!("CARGO_PKG_VERSION"))),
+    )
 }
 
-async fn serve_obs() -> Html<&'static str> {
-    Html(OBS_HTML)
+async fn serve_obs() -> impl IntoResponse {
+    ([(header::CACHE_CONTROL, NO_CACHE_VALUE)], Html(OBS_HTML))
 }
 
 async fn serve_css() -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], STYLES_CSS)
+    (
+        [
+            (header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            (header::CACHE_CONTROL, NO_CACHE_VALUE),
+        ],
+        STYLES_CSS,
+    )
 }
 
 async fn serve_js() -> impl IntoResponse {
     (
-        [(header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
+        [
+            (header::CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, NO_CACHE_VALUE),
+        ],
         APP_JS,
     )
 }
@@ -552,11 +574,27 @@ fn apply_ws_command(state: &Arc<WebAppState>, cmd: ClientWsMessage) {
                 };
             }
             ClientWsMessage::AddCustomGame { name } => {
-                let clean = name.trim().to_string();
-                if !clean.is_empty()
-                    && !cfg.custom_games.iter().any(|g| g.eq_ignore_ascii_case(&clean))
-                {
-                    cfg.custom_games.push(clean);
+                if let Some(clean) = monitor_core::normalize_exe_name(&name) {
+                    cfg.excluded_apps
+                        .retain(|e| !monitor_core::matches_exe_list(std::slice::from_ref(e), &clean));
+                    if !monitor_core::matches_exe_list(&cfg.custom_games, &clean) {
+                        cfg.custom_games.push(clean);
+                    }
+                }
+            }
+            ClientWsMessage::AddExcludedApp { name } => {
+                if let Some(clean) = monitor_core::normalize_exe_name(&name) {
+                    cfg.custom_games
+                        .retain(|g| !monitor_core::matches_exe_list(std::slice::from_ref(g), &clean));
+                    if !monitor_core::matches_exe_list(&cfg.excluded_apps, &clean) {
+                        cfg.excluded_apps.push(clean);
+                    }
+                }
+            }
+            ClientWsMessage::RemoveExcludedApp { name } => {
+                if let Some(clean) = monitor_core::normalize_exe_name(&name) {
+                    cfg.excluded_apps
+                        .retain(|e| !monitor_core::matches_exe_list(std::slice::from_ref(e), &clean));
                 }
             }
             ClientWsMessage::SetCaptureMode { mode } => {
@@ -638,6 +676,24 @@ mod tests {
         stream.read_to_string(&mut resp).await.unwrap();
         assert!(resp.starts_with("HTTP/1.1 200 OK"));
         assert!(resp.contains("esports-minimal"));
+
+        let mut index_stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+        index_stream
+            .write_all(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let mut index_resp = String::new();
+        index_stream.read_to_string(&mut index_resp).await.unwrap();
+        assert!(index_resp.starts_with("HTTP/1.1 200 OK"));
+        assert!(
+            index_resp
+                .to_ascii_lowercase()
+                .contains("cache-control: no-store, no-cache, must-revalidate")
+        );
+        let ver = env!("CARGO_PKG_VERSION");
+        assert!(index_resp.contains(&format!("SansiHUD v{ver}")));
+        assert!(index_resp.contains(&format!("/app.js?v={ver}")));
+        assert!(!index_resp.contains("{{APP_VERSION}}"));
     }
 
     #[test]
@@ -703,6 +759,44 @@ mod tests {
 
         apply_ws_command(&state, ClientWsMessage::SetSkipElevationPrompt { skip: true });
         assert!(state.config.read().unwrap().skip_elevation_prompt);
+
+        // Excluir una aplicación la añade a excluded_apps y la retira de custom_games si estaba allí
+        apply_ws_command(
+            &state,
+            ClientWsMessage::AddExcludedApp {
+                name: "MiJuego.exe".to_string(),
+            },
+        );
+        assert!(monitor_core::matches_exe_list(
+            &state.config.read().unwrap().excluded_apps,
+            "mijuego.exe"
+        ));
+        assert!(!monitor_core::matches_exe_list(
+            &state.config.read().unwrap().custom_games,
+            "mijuego.exe"
+        ));
+
+        apply_ws_command(
+            &state,
+            ClientWsMessage::AddExcludedApp {
+                name: "warp.exe".to_string(),
+            },
+        );
+        assert!(monitor_core::matches_exe_list(
+            &state.config.read().unwrap().excluded_apps,
+            "WARP.EXE"
+        ));
+
+        apply_ws_command(
+            &state,
+            ClientWsMessage::RemoveExcludedApp {
+                name: "WARP".to_string(),
+            },
+        );
+        assert!(!monitor_core::matches_exe_list(
+            &state.config.read().unwrap().excluded_apps,
+            "warp.exe"
+        ));
     }
 
     #[tokio::test]

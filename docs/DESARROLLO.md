@@ -38,7 +38,7 @@ El servidor local valida las cabeceras `Host`, `Origin` y `Sec-Fetch-Site` para 
 | `PUT` | `/api/config` | Reemplaza y persiste la configuración (`AppConfig`). |
 | `POST` | `/api/scenes/:id/activate` | Activa una escena por `id`. |
 | `POST` | `/api/overlay/toggle` | Muestra/oculta el overlay (`{ "visible": true \| false }` opcional). |
-| `GET` | `/api/processes` | Lista procesos de usuario con indicador de bloqueo Anti-Cheat. |
+| `GET` | `/api/processes` | Lista aplicaciones y procesos activos (`Nombre`, `.exe`, ventana activa e indicador de bloqueo Anti-Cheat). |
 | `POST` | `/api/hook/attach` | Adjunta el hook DX11 *opt-in* al proceso `{ "pid": <PID> }`. |
 | `POST` | `/api/system/autostart` | Activa/desactiva el inicio con Windows (`{ "enabled": true \| false }`). |
 | `POST` | `/api/system/relaunch-admin` | Solicita relanzamiento elevado mediante UAC. |
@@ -74,7 +74,7 @@ cargo run -p monitor-app -- --simulate --open
 ## 🧪 Testing
 
 ```powershell
-# Ejecutar los 32 tests unitarios/integración del workspace
+# Ejecutar los 34 tests unitarios/integración del workspace
 cargo test --workspace
 ```
 
@@ -84,8 +84,8 @@ Los tests cubren: validación Anti-Cheat y formateo de argumentos (`monitor-app`
 
 ```powershell
 # Compila en release, ejecuta tests, verifica dependencias Win32 y genera:
-# - dist\SansiHUD-Setup-v1.0.1.exe (instalador Inno Setup 6)
-# - dist\SansiHUD-v1.0.1-Windows-x64.zip (paquete portátil)
+# - dist\SansiHUD-Setup-v1.1.0.exe (instalador Inno Setup 6)
+# - dist\SansiHUD-v1.1.0-Windows-x64.zip (paquete portátil)
 # - dist\SHA256SUMS.txt
 .\scripts\package.ps1
 ```

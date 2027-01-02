@@ -420,6 +420,7 @@ fn main() {
         }
         collector.set_capture_mode(current_cfg.capture_mode);
         collector.set_custom_games(current_cfg.custom_games.clone());
+        collector.set_excluded_apps(current_cfg.excluded_apps.clone());
         collector.set_target_monitor(current_cfg.target_monitor.clone());
         let active_scene = current_cfg.active_scene().clone();
         let interval = Duration::from_millis((1000 / active_scene.refresh_hz.max(1)) as u64);
@@ -447,8 +448,13 @@ fn main() {
 
         if let Some(ov) = &overlay {
             let cfg_now = web_state.config.read().map(|g| g.clone()).unwrap_or_default();
-            let effective_visible =
-                cfg_now.overlay_visible && (!cfg_now.only_in_games || latest_snap.in_game);
+            let is_excluded = monitor_core::matches_exe_list(
+                &cfg_now.excluded_apps,
+                &latest_snap.active_process,
+            );
+            let effective_visible = cfg_now.overlay_visible
+                && !is_excluded
+                && (!cfg_now.only_in_games || latest_snap.in_game);
             ov.send(OverlayCommand::UpdateFrame {
                 scene: cfg_now.active_scene().clone(),
                 telemetry: latest_snap.clone(),

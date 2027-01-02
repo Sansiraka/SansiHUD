@@ -1,9 +1,9 @@
 ===============================================================
-SansiHUD v1.0.1 - Monitor de Rendimiento para Windows (x64)
+SansiHUD v1.1.0 - Monitor de Rendimiento para Windows (x64)
 ===============================================================
 
 1. INSTALACION
-   - Recomendada (asistente grafico): ejecuta "SansiHUD-Setup-v1.0.1.exe".
+   - Recomendada (asistente grafico): ejecuta "SansiHUD-Setup-v1.1.0.exe".
      Permite elegir inicio automatico con Windows, instalacion opcional del
      driver firmado PawnIO y mantiene el Hook DX11 opcional (sansihud_hook.dll)
      desmarcado por defecto para reducir falsos positivos de antivirus.
@@ -30,7 +30,9 @@ SansiHUD v1.0.1 - Monitor de Rendimiento para Windows (x64)
    - Atajos globales por defecto:
      * F9  : Mostrar / Ocultar el overlay en pantalla.
      * F10 : Cambiar entre tus escenas guardadas.
-     Editables en vivo desde "Ajustes avanzados" en el editor web.
+     Editables en vivo desde "Configuracion" en el editor web, donde tambien
+     puedes excluir cualquier aplicacion activa (ej. Warp (warp.exe)) para que
+     el overlay nunca se muestre sobre ella.
    - Bandeja del sistema: doble clic abre http://127.0.0.1:4848 (protegido
      contra accesos externos mediante validacion de Host/Origin).
    - Vista transparente para OBS Studio: http://127.0.0.1:4848/obs

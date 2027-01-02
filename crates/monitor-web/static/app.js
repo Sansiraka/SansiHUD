@@ -30,6 +30,7 @@
 
   let appConfig = null;
   let appVersion = "";
+  let cachedProcesses = [];
   let telemetry = null;
   let systemStatus = null;
   let builtinPresetIds = new Set(["barra-inline", "esports", "esports-minimal", "full-telemetry", "top-bar"]);
@@ -752,9 +753,23 @@
 
     const fgBox = $("fg-game-hint");
     const fgText = $("fg-hint-text");
-    if (telemetry.active_pid > 0 && telemetry.active_process && !telemetry.in_game) {
-      fgText.textContent = `Detectado: ${telemetry.active_process}`;
-      fgBox.hidden = false;
+    const btnAddFg = $("btn-add-fg-game");
+    const btnExclFg = $("btn-exclude-fg-app");
+    if (telemetry.active_pid > 0 && telemetry.active_process) {
+      const label = formatAppAndExe(lookupFriendlyAppName(telemetry.active_process), telemetry.active_process);
+      if (telemetry.in_game) {
+        fgText.textContent = `En juego: ${label}`;
+        if (btnAddFg) btnAddFg.hidden = true;
+        if (btnExclFg) btnExclFg.hidden = false;
+        fgBox.hidden = false;
+      } else if (!isExeExcluded(telemetry.active_process)) {
+        fgText.textContent = `Detectado: ${label}`;
+        if (btnAddFg) btnAddFg.hidden = false;
+        if (btnExclFg) btnExclFg.hidden = true;
+        fgBox.hidden = false;
+      } else {
+        fgBox.hidden = true;
+      }
     } else {
       fgBox.hidden = true;
     }
@@ -1157,6 +1172,16 @@
     });
   }
 
+  const elBtnExcludeFg = $("btn-exclude-fg-app");
+  if (elBtnExcludeFg) {
+    elBtnExcludeFg.addEventListener("click", () => {
+      const proc = telemetry?.active_process;
+      if (!proc) return;
+      sendWs({ type: "add_excluded_app", name: proc });
+      announce(`${proc} excluido del overlay`);
+    });
+  }
+
   const elBtnResetPresets = $("btn-reset-presets");
   if (elBtnResetPresets) {
     elBtnResetPresets.addEventListener("click", () => {
@@ -1226,43 +1251,260 @@
 
   if (!("commandForElement" in HTMLButtonElement.prototype)) {
     $("btn-open-advanced").addEventListener("click", () => advDialog.showModal());
+    const btnCloseAdv = $("btn-close-advanced");
+    if (btnCloseAdv) btnCloseAdv.addEventListener("click", () => advDialog.close());
+  }
+
+  function normalizeExeKey(raw) {
+    const clean = String(raw || "").trim().replace(/^"+|"+$/g, "").split(/[\\/]/).pop() || "";
+    if (!clean) return "";
+    const lower = clean.toLowerCase();
+    return lower.includes(".") ? lower : `${lower}.exe`;
+  }
+
+  function prettifyExeFallback(exeName) {
+    const base = String(exeName || "").replace(/\.exe$/i, "");
+    if (!base) return String(exeName || "");
+    if (base === base.toLowerCase()) {
+      return base.charAt(0).toUpperCase() + base.slice(1);
+    }
+    return base;
+  }
+
+  function lookupFriendlyAppName(exeName) {
+    const key = normalizeExeKey(exeName);
+    const hit = cachedProcesses.find((p) => normalizeExeKey(p.name) === key && p.app_name);
+    return hit?.app_name || prettifyExeFallback(exeName);
+  }
+
+  function formatAppAndExe(appName, exeName) {
+    const exe = String(exeName || "").trim();
+    const app = String(appName || "").trim() || prettifyExeFallback(exe);
+    return `${app} (${exe})`;
+  }
+
+  function isExeExcluded(exeName) {
+    const target = normalizeExeKey(exeName);
+    if (!target || !Array.isArray(appConfig?.excluded_apps)) return false;
+    return appConfig.excluded_apps.some((item) => normalizeExeKey(item) === target);
+  }
+
+  function renderExcludedAppsChips() {
+    const wrap = $("excluded-apps-chips");
+    if (!wrap) return;
+    wrap.innerHTML = "";
+    const excluded = appConfig?.excluded_apps || [];
+    if (excluded.length === 0) {
+      const empty = document.createElement("span");
+      empty.className = "system-subhint";
+      empty.textContent = "Ninguna aplicación excluida manualmente.";
+      wrap.appendChild(empty);
+      return;
+    }
+
+    for (const exe of excluded) {
+      const chip = document.createElement("span");
+      chip.className = "excluded-chip";
+      const labelText = formatAppAndExe(lookupFriendlyAppName(exe), exe);
+      const txt = document.createElement("span");
+      txt.textContent = labelText;
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-sm excluded-chip-remove";
+      btn.textContent = "Quitar";
+      btn.setAttribute("aria-label", `Quitar ${labelText} de aplicaciones excluidas`);
+      btn.addEventListener("click", () => {
+        sendWs({ type: "remove_excluded_app", name: exe });
+        announce(`${labelText} quitada de exclusiones`);
+      });
+
+      chip.append(txt, btn);
+      wrap.appendChild(chip);
+    }
+  }
+
+  function buildUniqueActiveApps(procs) {
+    const byExe = new Map();
+    for (const p of procs) {
+      const key = normalizeExeKey(p.name);
+      if (!key) continue;
+      const existing = byExe.get(key);
+      if (!existing) {
+        byExe.set(key, {
+          key,
+          name: p.name,
+          app_name: p.app_name || prettifyExeFallback(p.name),
+          has_window: Boolean(p.has_window),
+          is_default_non_game: Boolean(p.is_default_non_game),
+        });
+      } else {
+        if (p.has_window) existing.has_window = true;
+        if (p.is_default_non_game) existing.is_default_non_game = true;
+        if (p.app_name && (!existing.app_name || existing.app_name.toLowerCase() === existing.name.replace(/\.exe$/i, "").toLowerCase())) {
+          existing.app_name = p.app_name;
+        }
+      }
+    }
+
+    const items = Array.from(byExe.values());
+    items.sort((a, b) => {
+      const aEx = isExeExcluded(a.name) ? 1 : 0;
+      const bEx = isExeExcluded(b.name) ? 1 : 0;
+      if (aEx !== bEx) return bEx - aEx;
+      if (a.has_window !== b.has_window) return a.has_window ? -1 : 1;
+      return a.app_name.localeCompare(b.app_name, "es", { sensitivity: "base" });
+    });
+    return items;
+  }
+
+  function renderExcludeAppList() {
+    const listEl = $("exclude-app-list");
+    if (!listEl) return;
+    listEl.innerHTML = "";
+
+    const rawQuery = ($("exclude-proc-search")?.value || "").trim();
+    const q = rawQuery.toLowerCase();
+    const apps = buildUniqueActiveApps(cachedProcesses).filter((item) => {
+      if (!q) return true;
+      return (
+        item.app_name.toLowerCase().includes(q) ||
+        item.name.toLowerCase().includes(q) ||
+        formatAppAndExe(item.app_name, item.name).toLowerCase().includes(q)
+      );
+    });
+
+    for (const item of apps) {
+      const excluded = isExeExcluded(item.name);
+      const li = document.createElement("li");
+      li.className = excluded ? "process-row is-excluded" : "process-row";
+
+      const info = document.createElement("div");
+      info.className = "proc-info";
+
+      const appStrong = document.createElement("span");
+      appStrong.className = "proc-app-name";
+      appStrong.textContent = item.app_name;
+
+      const exeCode = document.createElement("span");
+      exeCode.className = "proc-exe";
+      exeCode.textContent = `(${item.name})`;
+
+      info.append(appStrong, exeCode);
+
+      if (excluded) {
+        const badge = document.createElement("span");
+        badge.className = "proc-badge";
+        badge.textContent = "Excluida";
+        info.appendChild(badge);
+      } else if (item.has_window) {
+        const badge = document.createElement("span");
+        badge.className = "proc-badge active-win";
+        badge.textContent = "Activa";
+        info.appendChild(badge);
+      }
+
+      const fullLabel = formatAppAndExe(item.app_name, item.name);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = excluded ? "btn btn-sm" : "btn btn-sm btn-primary";
+      if (excluded) {
+        btn.textContent = "Quitar";
+        btn.setAttribute("aria-label", `Quitar ${fullLabel} de aplicaciones excluidas`);
+        btn.addEventListener("click", () => {
+          sendWs({ type: "remove_excluded_app", name: item.name });
+          announce(`${fullLabel} quitada de exclusiones`);
+        });
+      } else {
+        btn.textContent = "Excluir";
+        btn.setAttribute("aria-label", `Excluir ${fullLabel} del overlay`);
+        btn.addEventListener("click", () => {
+          sendWs({ type: "add_excluded_app", name: item.name });
+          announce(`${fullLabel} excluida del overlay`);
+        });
+      }
+
+      li.append(info, btn);
+      listEl.appendChild(li);
+    }
+
+    const manualExe = normalizeExeKey(rawQuery);
+    const exactExists = apps.some((a) => a.key === manualExe);
+    if (rawQuery && manualExe && !exactExists && !isExeExcluded(manualExe) && /^[\w.\- ]+$/.test(rawQuery)) {
+      const li = document.createElement("li");
+      li.className = "process-row";
+      const info = document.createElement("span");
+      info.className = "proc-info";
+      info.textContent = `Excluir manualmente: ${manualExe}`;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-sm btn-primary";
+      btn.textContent = "Excluir";
+      btn.setAttribute("aria-label", `Excluir ${manualExe} manualmente del overlay`);
+      btn.addEventListener("click", () => {
+        sendWs({ type: "add_excluded_app", name: manualExe });
+        const searchInput = $("exclude-proc-search");
+        if (searchInput) searchInput.value = "";
+        announce(`${manualExe} excluida del overlay`);
+      });
+      li.append(info, btn);
+      listEl.appendChild(li);
+    } else if (listEl.children.length === 0) {
+      const li = document.createElement("li");
+      li.className = "system-subhint";
+      li.textContent = cachedProcesses.length === 0
+        ? "Pulsa «Actualizar lista» para cargar las aplicaciones en ejecución."
+        : "No hay aplicaciones activas que coincidan con el filtro.";
+      listEl.appendChild(li);
+    }
   }
 
   async function loadProcesses() {
     const list = $("process-list");
-    list.innerHTML = "<li>Cargando…</li>";
+    const exclList = $("exclude-app-list");
+    if (list) list.innerHTML = "<li>Cargando…</li>";
+    if (exclList && cachedProcesses.length === 0) exclList.innerHTML = "<li>Cargando aplicaciones activas…</li>";
     try {
-      const res = await fetch("/api/processes");
+      const res = await fetch("/api/processes", { cache: "no-store" });
       const procs = await res.json();
-      list.innerHTML = "";
-      for (const p of procs) {
-        const li = document.createElement("li");
-        li.className = "process-row";
-        const info = document.createElement("span");
-        info.textContent = `${p.name} (PID ${p.pid})`;
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "btn btn-sm";
-        if (p.blocked_anticheat) {
-          btn.disabled = true;
-          btn.textContent = "Protegido";
-        } else {
-          btn.textContent = "Adjuntar";
-          btn.addEventListener("click", async () => {
-            const r = await fetch("/api/hook/attach", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ pid: p.pid }),
+      cachedProcesses = Array.isArray(procs) ? procs : [];
+      renderExcludedAppsChips();
+      renderExcludeAppList();
+
+      if (list) {
+        list.innerHTML = "";
+        for (const p of cachedProcesses) {
+          const li = document.createElement("li");
+          li.className = "process-row";
+          const info = document.createElement("span");
+          const label = formatAppAndExe(p.app_name, p.name);
+          info.textContent = `${label} · PID ${p.pid}`;
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "btn btn-sm";
+          if (p.blocked_anticheat) {
+            btn.disabled = true;
+            btn.textContent = "Protegido";
+          } else {
+            btn.textContent = "Adjuntar";
+            btn.setAttribute("aria-label", `Adjuntar hook DX11 a ${label} PID ${p.pid}`);
+            btn.addEventListener("click", async () => {
+              const r = await fetch("/api/hook/attach", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ pid: p.pid }),
+              });
+              const data = await r.json();
+              $("attach-feedback").textContent = data.message;
             });
-            const data = await r.json();
-            $("attach-feedback").textContent = data.message;
-          });
+          }
+          li.append(info, btn);
+          list.appendChild(li);
         }
-        li.append(info, btn);
-        list.appendChild(li);
       }
     } catch {
-      list.innerHTML = "<li>Error consultando procesos.</li>";
+      if (list) list.innerHTML = "<li>Error consultando procesos.</li>";
+      if (exclList) exclList.innerHTML = "<li>Error consultando aplicaciones activas.</li>";
     }
   }
 
@@ -1290,6 +1532,10 @@
     });
   }
   $("btn-refresh-procs").addEventListener("click", loadProcesses);
+  const elBtnRefreshExcl = $("btn-refresh-exclude-procs");
+  if (elBtnRefreshExcl) elBtnRefreshExcl.addEventListener("click", loadProcesses);
+  const elExclSearch = $("exclude-proc-search");
+  if (elExclSearch) elExclSearch.addEventListener("input", renderExcludeAppList);
 
   $("btn-copy-json").addEventListener("click", async () => {
     try {
@@ -1399,6 +1645,8 @@
     if (verEl && appVersion) verEl.textContent = `v${appVersion}`;
     const aboutEl = $("about-version");
     if (aboutEl && appVersion) aboutEl.textContent = `SansiHUD v${appVersion}`;
+    const aboutSum = $("about-summary");
+    if (aboutSum && appVersion) aboutSum.textContent = `Acerca de y Licencias (v${appVersion})`;
   }
 
   const elChkAutostart = $("chk-autostart");
@@ -1477,6 +1725,8 @@
         renderTopbar();
         renderTelemetrySummary();
         renderSystemStatus();
+        renderExcludedAppsChips();
+        renderExcludeAppList();
         layoutMonitorStage();
         renderSceneForm();
         renderWidgetList();
@@ -1485,7 +1735,10 @@
       } else if (msg.type === "config_updated") {
         appConfig = msg.config;
         renderTopbar();
+        renderTelemetrySummary();
         renderSystemStatus();
+        renderExcludedAppsChips();
+        renderExcludeAppList();
         renderSceneForm();
         renderWidgetList();
         renderWidgetInspector();
